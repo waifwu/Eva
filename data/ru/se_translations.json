@@ -1,0 +1,623 @@
+{
+  "meta": {
+    "description": "Russian UI, speaker names, adventure commands, choices, and locations. Shared dialogue uses authentic 1997 TEXTBMP.DAT bitmaps; new 2006 SE scenes stay in English.",
+    "basePatch": "1997 PC Russian fan translation (TEXTBMP.DAT, 2,809 matched lines)"
+  },
+  "lines": {},
+  "speakers": {
+    "シンジ": {
+      "en": "Shinji",
+      "ru": "Синдзи"
+    },
+    "シンジの声": {
+      "en": "Shinji (voice)",
+      "ru": "Голос Синдзи"
+    },
+    "シンジ（無線）": {
+      "en": "Shinji (Radio)",
+      "ru": "Синдзи (рация)"
+    },
+    "アスカ": {
+      "en": "Asuka",
+      "ru": "Аска"
+    },
+    "アスカ（拡声器）": {
+      "en": "Asuka (Megaphone)",
+      "ru": "Аска (мегафон)"
+    },
+    "レイ": {
+      "en": "Rei",
+      "ru": "Рей"
+    },
+    "マナ": {
+      "en": "Mana",
+      "ru": "Мана"
+    },
+    "ミサト": {
+      "en": "Misato",
+      "ru": "Мисато"
+    },
+    "ミサト（無線）": {
+      "en": "Misato (Radio)",
+      "ru": "Мисато (рация)"
+    },
+    "ミサト（電話）": {
+      "en": "Misato (Phone)",
+      "ru": "Мисато (телефон)"
+    },
+    "リツコ": {
+      "en": "Ritsuko",
+      "ru": "Рицуко"
+    },
+    "RITSUK4B": {
+      "en": "Ritsuko",
+      "ru": "Рицуко"
+    },
+    "加持": {
+      "en": "Kaji",
+      "ru": "Кадзи"
+    },
+    "ゲンドウ": {
+      "en": "Gendo",
+      "ru": "Гендо"
+    },
+    "ゲンドウ（無線）": {
+      "en": "Gendo (Radio)",
+      "ru": "Гендо (рация)"
+    },
+    "冬月": {
+      "en": "Fuyutsuki",
+      "ru": "Фуюцуки"
+    },
+    "トウジ": {
+      "en": "Toji",
+      "ru": "Тодзи"
+    },
+    "ケンスケ": {
+      "en": "Kensuke",
+      "ru": "Кенске"
+    },
+    "ヒカリ": {
+      "en": "Hikari",
+      "ru": "Хикари"
+    },
+    "ペンペン": {
+      "en": "Pen-Pen",
+      "ru": "Пен-Пен"
+    },
+    "マヤ": {
+      "en": "Maya",
+      "ru": "Мая"
+    },
+    "伊吹": {
+      "en": "Maya Ibuki",
+      "ru": "Мая Ибуки"
+    },
+    "日向": {
+      "en": "Hyuga",
+      "ru": "Хюга"
+    },
+    "青葉": {
+      "en": "Aoba",
+      "ru": "Аоба"
+    },
+    "ムサシ": {
+      "en": "Musashi",
+      "ru": "Мусаси"
+    },
+    "ケイタ": {
+      "en": "Keita",
+      "ru": "Кейта"
+    },
+    "徳さん": {
+      "en": "Toku-san",
+      "ru": "Току-сан"
+    },
+    "マスター": {
+      "en": "Master",
+      "ru": "Хозяин"
+    },
+    "老教師": {
+      "en": "Teacher",
+      "ru": "Учитель"
+    },
+    "兵隊": {
+      "en": "Soldier",
+      "ru": "Солдат"
+    },
+    "戦車隊隊長": {
+      "en": "Tank Commander",
+      "ru": "Командир танкистов"
+    },
+    "鉄道公安員": {
+      "en": "Railway Officer",
+      "ru": "Железнодорожный офицер"
+    },
+    "漁師": {
+      "en": "Fisherman",
+      "ru": "Рыбак"
+    },
+    "隊員Ａ": {
+      "en": "Trooper A",
+      "ru": "Боец А"
+    },
+    "黒服の男Ａ": {
+      "en": "Man in Black A",
+      "ru": "Человек в чёрном А"
+    },
+    "黒服の男Ｂ": {
+      "en": "Man in Black B",
+      "ru": "Человек в чёрном Б"
+    },
+    "一同": {
+      "en": "Everyone",
+      "ru": "Все"
+    },
+    "独り言": {
+      "en": "Shinji (Thought)",
+      "ru": "Синдзи (мысли)"
+    },
+    "どちら": {
+      "en": "Voice",
+      "ru": "Голос"
+    }
+  },
+  "cmnd": {
+    "Corridor": "Коридор",
+    "Rear of the Tennis Court": "За теннисным кортом",
+    "Classroom": "Класс",
+    "Library": "Библиотека",
+    "Home Economics Room": "Кабинет домоводства",
+    "Rooftop": "Крыша",
+    "Shoe Cupboard": "Шкафчики для обуви",
+    "Passage A-1": "Проход A-1",
+    "Passage B-1": "Проход B-1",
+    "GeoFront Gate": "Ворота Геофронта",
+    "Passage B-2": "Проход B-2",
+    "Section D-5": "Сектор D-5",
+    "Escalator E-1": "Эскалатор E-1",
+    "Elevator V-1": "Лифт V-1",
+    "Passage C-1": "Проход C-1",
+    "Passage C-2": "Проход C-2",
+    "Passage G-4": "Проход G-4",
+    "L-1": "Уровень L-1",
+    "L-2": "Уровень L-2",
+    "L-3": "Уровень L-3",
+    "L-4": "Уровень L-4",
+    "Vending Machine Corner": "Уголок с автоматами",
+    "L-2 Elevator Hall": "Лифтовый холл L-2",
+    "L-3 Elevator Hall": "Лифтовый холл L-3",
+    "L-4 Elevator Hall": "Лифтовый холл L-4",
+    "Mens Locker Room": "Мужская раздевалка",
+    "Central Tactical Control Room": "Центральный командный пункт",
+    "Unit-00 Cage": "Ангар Евы-00",
+    "Unit-01 Cage": "Ангар Евы-01",
+    "Unit-02 Cage": "Ангар Евы-02",
+    "Standby Room": "Комната ожидания",
+    "West": "На запад",
+    "East": "На восток",
+    "South": "На юг",
+    "North": "На север",
+    "Entrance": "Вход",
+    "Lobby": "Вестибюль",
+    "ICU": "Палата интенсивной терапии",
+    "Toilet": "Туалет",
+    "Continue": "Продолжить",
+    "Continue after saving": "Сохранить и продолжить",
+    "Talk to Misato-san": "Поговорить с Мисато",
+    "Talk to Ritsuko-san": "Поговорить с Рицуко",
+    "Talk to Kaji-san": "Поговорить с Кадзи",
+    "Talk to Asuka": "Поговорить с Аской"
+  },
+  "select": {
+    "Kaji Ryoji-san": "Кадзи Рёдзи",
+    "Aoba Shigeru-san": "Аоба Сигэру",
+    "Ikari Shinji-kun": "Икари Синдзи",
+    "The summit of Komagatake": "Вершина горы Комагатакэ",
+    "The pirate ship of never-never land": "Пиратский корабль из сказочной страны",
+    "Yumoto hot springs": "Горячие источники Юмото",
+    "And finally、 Yumoto hot springs": "И напоследок — горячие источники Юмото",
+    "And finally、 the pirate ship of never-never land": "И напоследок — пиратский корабль из сказочной страны",
+    "And finally、 the summit of Komagatake": "И напоследок — вершина горы Комагатакэ",
+    "Think about Misato-san and Asuka": "Подумать о Мисато и Аске",
+    "No. I must think about Kirishima-sans feelings": "Нет, надо подумать и о чувствах Кирисимы",
+    "Asuka is on my mind...": "Может, мне всё-таки нравится Аска...",
+    "Maybe I should wait for Mana...": "Может, Мана ждёт меня...",
+    "Lets ask Kaji-san...": "Посоветуюсь-ка я с Кадзи...",
+    "I cant take this anymore...": "I cant take this anymore...",
+    "For example、 should we leave?": "Может, выйдем через главный вход?",
+    "Or go to the roof?": "Или поднимемся на крышу?",
+    "Or hide in the bathroom?": "Или спрячемся в туалете?",
+    "Start": "Начать игру",
+    "Load": "Загрузить",
+    "System Settings": "Настройки",
+    "Album": "Альбом",
+    "Exit": "Выход",
+    "Exit Game": "Выйти из игры",
+    "Return to Title": "В главное меню",
+    "Resume Game": "Продолжить игру",
+    "Yes": "Да",
+    "No": "Нет"
+  },
+  "locations": {
+    "ガード付近の歩道": {
+      "en": "Sidewalk Near Underpass",
+      "ru": "Тротуар у путепровода"
+    },
+    "ジオフロント・ゲート": {
+      "en": "GeoFront Gate",
+      "ru": "Ворота Геофронта"
+    },
+    "テニスコート裏": {
+      "en": "Behind Tennis Court",
+      "ru": "За теннисным кортом"
+    },
+    "トイレ": {
+      "en": "Restroom",
+      "ru": "Туалет"
+    },
+    "ルノワール": {
+      "en": "Café Renoir",
+      "ru": "Кафе «Ренуар»"
+    },
+    "ロビー": {
+      "en": "Hospital Lobby",
+      "ru": "Вестибюль больницы"
+    },
+    "一丁目一番": {
+      "en": "1-Chome, Block 1",
+      "ru": "Квартал 1-1"
+    },
+    "一丁目二番": {
+      "en": "1-Chome, Block 2",
+      "ru": "Квартал 1-2"
+    },
+    "一丁目四番": {
+      "en": "1-Chome, Block 4",
+      "ru": "Квартал 1-4"
+    },
+    "三丁目三番": {
+      "en": "3-Chome, Block 3",
+      "ru": "Квартал 3-3"
+    },
+    "三丁目二番": {
+      "en": "3-Chome, Block 2",
+      "ru": "Квартал 3-2"
+    },
+    "下駄箱": {
+      "en": "Shoe Lockers",
+      "ru": "Шкафчики для обуви"
+    },
+    "中央作戦司令室": {
+      "en": "Central Tactical Control Room",
+      "ru": "Центральный командный пункт"
+    },
+    "二丁目三番": {
+      "en": "2-Chome, Block 3",
+      "ru": "Квартал 2-3"
+    },
+    "二丁目二番": {
+      "en": "2-Chome, Block 2",
+      "ru": "Квартал 2-2"
+    },
+    "五丁目一番": {
+      "en": "5-Chome, Block 1",
+      "ru": "Квартал 5-1"
+    },
+    "五丁目三番": {
+      "en": "5-Chome, Block 3",
+      "ru": "Квартал 5-3"
+    },
+    "五丁目四番": {
+      "en": "5-Chome, Block 4",
+      "ru": "Квартал 5-4"
+    },
+    "休憩": {
+      "en": "Intermission",
+      "ru": "Перерыв"
+    },
+    "六丁目三番": {
+      "en": "6-Chome, Block 3",
+      "ru": "Квартал 6-3"
+    },
+    "六丁目二番": {
+      "en": "6-Chome, Block 2",
+      "ru": "Квартал 6-2"
+    },
+    "初めのセーブポイント": {
+      "en": "Opening Save Point",
+      "ru": "Начальная точка сохранения"
+    },
+    "初号機ケイジ": {
+      "en": "Unit-01 Cage",
+      "ru": "Ангар Евы-01"
+    },
+    "加持のスイカ畑": {
+      "en": "Kaji's Watermelon Patch",
+      "ru": "Арбузная грядка Кадзи"
+    },
+    "四丁目三番": {
+      "en": "4-Chome, Block 3",
+      "ru": "Квартал 4-3"
+    },
+    "図書室": {
+      "en": "Library",
+      "ru": "Библиотека"
+    },
+    "家庭科室": {
+      "en": "Home Economics Room",
+      "ru": "Кабинет домоводства"
+    },
+    "屋上": {
+      "en": "School Rooftop",
+      "ru": "Школьная крыша"
+    },
+    "廊下": {
+      "en": "Corridor",
+      "ru": "Коридор"
+    },
+    "弐号機ケイジ": {
+      "en": "Unit-02 Cage",
+      "ru": "Ангар Евы-02"
+    },
+    "待機用詰所": {
+      "en": "Standby Room",
+      "ru": "Комната ожидания"
+    },
+    "教室": {
+      "en": "Classroom 2-A",
+      "ru": "Класс 2-A"
+    },
+    "机の上の地図": {
+      "en": "Map on the Desk",
+      "ru": "Карта на столе"
+    },
+    "玄関": {
+      "en": "Hospital Entrance",
+      "ru": "Вход в больницу"
+    },
+    "男子ロッカールーム": {
+      "en": "Men's Locker Room",
+      "ru": "Мужская раздевалка"
+    },
+    "病院の屋上": {
+      "en": "Hospital Rooftop",
+      "ru": "Крыша больницы"
+    },
+    "病院の廊下": {
+      "en": "Hospital Corridor",
+      "ru": "Больничный коридор"
+    },
+    "自動販売機コーナー": {
+      "en": "Vending Machine Corner",
+      "ru": "Уголок с автоматами"
+    },
+    "赤木博士研究室": {
+      "en": "Dr. Akagi's Lab",
+      "ru": "Лаборатория д-ра Акаги"
+    },
+    "零号機ケイジ": {
+      "en": "Unit-00 Cage",
+      "ru": "Ангар Евы-00"
+    },
+    "Ａー１通路": {
+      "en": "Passage A-1",
+      "ru": "Проход A-1"
+    },
+    "Ｂー１通路": {
+      "en": "Passage B-1",
+      "ru": "Проход B-1"
+    },
+    "Ｂー２通路": {
+      "en": "Passage B-2",
+      "ru": "Проход B-2"
+    },
+    "Ｃー１通路・往路": {
+      "en": "Passage C-1",
+      "ru": "Проход C-1"
+    },
+    "Ｃー１通路・復路": {
+      "en": "Passage C-1",
+      "ru": "Проход C-1"
+    },
+    "Ｃー２通路・往路": {
+      "en": "Passage C-2",
+      "ru": "Проход C-2"
+    },
+    "Ｃー２通路・復路": {
+      "en": "Passage C-2",
+      "ru": "Проход C-2"
+    },
+    "Ｄー５区画": {
+      "en": "Section D-5",
+      "ru": "Сектор D-5"
+    },
+    "Ｅー１エスカレーター・上り": {
+      "en": "Escalator E-1 (Up)",
+      "ru": "Эскалатор E-1 (вверх)"
+    },
+    "Ｅー１エスカレーター・下り": {
+      "en": "Escalator E-1 (Down)",
+      "ru": "Эскалатор E-1 (вниз)"
+    },
+    "Ｇー４通路・往路": {
+      "en": "Passage G-4",
+      "ru": "Проход G-4"
+    },
+    "Ｇー４通路・復路": {
+      "en": "Passage G-4",
+      "ru": "Проход G-4"
+    },
+    "ＩＣＵ": {
+      "en": "ICU",
+      "ru": "Палата интенсивной терапии"
+    },
+    "ＩＣＵ最初": {
+      "en": "ICU",
+      "ru": "Палата интенсивной терапии"
+    },
+    "Ｌー１エレベーターホール": {
+      "en": "L-1 Elevator Hall",
+      "ru": "Лифтовый холл L-1"
+    },
+    "Ｌー２エレベーターホール": {
+      "en": "L-2 Elevator Hall",
+      "ru": "Лифтовый холл L-2"
+    },
+    "Ｌー３エレベーターホール": {
+      "en": "L-3 Elevator Hall",
+      "ru": "Лифтовый холл L-3"
+    },
+    "Ｌー４エレベーターホール": {
+      "en": "L-4 Elevator Hall",
+      "ru": "Лифтовый холл L-4"
+    },
+    "Ｖー１エレベーター": {
+      "en": "Elevator V-1",
+      "ru": "Лифт V-1"
+    }
+  },
+  "ui": {
+    "en": {
+      "gameTitle": "Neon Genesis Evangelion: Girlfriend of Steel — Special Edition",
+      "start": "New Game",
+      "continue": "Continue",
+      "load": "Load Game",
+      "save": "Save Game",
+      "saveLoad": "Save / Load",
+      "album": "CG Album",
+      "chapters": "Chapters",
+      "backlog": "Log",
+      "settings": "Settings",
+      "title": "Title",
+      "skip": "Skip",
+      "auto": "Auto",
+      "look": "Look",
+      "talk": "Talk",
+      "think": "Think",
+      "move": "Move",
+      "system": "System",
+      "back": "Back",
+      "close": "Close",
+      "emptySlot": "Empty Slot",
+      "saveHere": "Save",
+      "loadSlot": "Load",
+      "deleteSlot": "Delete",
+      "exportSaves": "Export JSON",
+      "importSaves": "Import JSON",
+      "openingMovie": "Opening Movie",
+      "skipMovie": "Skip Opening [Space / Click]",
+      "language": "Language",
+      "langEn": "English (2006 SE)",
+      "langRu": "Русский (1997 + EN SE scenes)",
+      "langJa": "日本語 (Original)",
+      "voiceVolume": "Voice Volume",
+      "bgmVolume": "BGM Volume",
+      "seVolume": "SE Volume",
+      "timingMode": "Dialogue Pacing",
+      "timingSync": "Anime Voice-Sync (Original)",
+      "timingClick": "Click-to-Advance",
+      "showJpSub": "Show Japanese below subtitles",
+      "ruBitmapMode": "Russian Subtitle Style",
+      "ruBitmapAuthentic": "Authentic 1997 Bitmaps + Styled SE",
+      "fullscreen": "Fullscreen",
+      "unlockAllAlbum": "Unlock All CGs",
+      "noLog": "No dialogue recorded yet.",
+      "chaptersNote": "Jump directly to story chapters, 2006 Special Edition bonus scenes, or any of the 4 endings."
+    },
+    "ru": {
+      "gameTitle": "Евангелион Нового Поколения: Стальная подружка — Особое издание",
+      "start": "Новая игра",
+      "continue": "Продолжить",
+      "load": "Загрузить",
+      "save": "Сохранить",
+      "saveLoad": "Сохранить / Загрузить",
+      "album": "Альбом CG",
+      "chapters": "Главы",
+      "backlog": "История",
+      "settings": "Настройки",
+      "title": "Меню",
+      "skip": "Пропуск",
+      "auto": "Авто",
+      "look": "Осмотреть",
+      "talk": "Поговорить",
+      "think": "Подумать",
+      "move": "Перейти",
+      "system": "Система",
+      "back": "Назад",
+      "close": "Закрыть",
+      "emptySlot": "Пустой слот",
+      "saveHere": "Сохранить",
+      "loadSlot": "Загрузить",
+      "deleteSlot": "Удалить",
+      "exportSaves": "Экспорт JSON",
+      "importSaves": "Импорт JSON",
+      "openingMovie": "Вступительный ролик",
+      "skipMovie": "Пропустить ролик [Пробел / Клик]",
+      "language": "Язык",
+      "langEn": "English (2006 SE)",
+      "langRu": "Русский (1997 + EN для сцен SE)",
+      "langJa": "日本語 (Оригинал)",
+      "voiceVolume": "Громкость голосов",
+      "bgmVolume": "Громкость музыки",
+      "seVolume": "Громкость эффектов",
+      "timingMode": "Темп диалогов",
+      "timingSync": "Синхронно с озвучкой (Оригинал)",
+      "timingClick": "Перелистывание по клику",
+      "showJpSub": "Показывать японский текст снизу",
+      "ruBitmapMode": "Стиль русских субтитров",
+      "ruBitmapAuthentic": "Битмапы 1997 (новые сцены SE на англ.)",
+      "fullscreen": "На весь экран",
+      "unlockAllAlbum": "Открыть все CG",
+      "noLog": "История диалогов пока пуста.",
+      "chaptersNote": "Переход к главам сюжета, бонусным сценам Особого издания 2006 года и всем 4 концовкам."
+    },
+    "ja": {
+      "gameTitle": "新世紀エヴァンゲリオン 鋼鉄のガールフレンド 特別編",
+      "start": "ニューゲーム",
+      "continue": "つづきから",
+      "load": "ロード",
+      "save": "セーブ",
+      "saveLoad": "セーブ / ロード",
+      "album": "アルバム",
+      "chapters": "チャプター",
+      "backlog": "ログ",
+      "settings": "システム設定",
+      "title": "タイトル",
+      "skip": "スキップ",
+      "auto": "オート",
+      "look": "見る",
+      "talk": "話す",
+      "think": "考える",
+      "move": "移動",
+      "system": "システム",
+      "back": "戻る",
+      "close": "閉じる",
+      "emptySlot": "空きスロット",
+      "saveHere": "セーブ",
+      "loadSlot": "ロード",
+      "deleteSlot": "削除",
+      "exportSaves": "JSON出力",
+      "importSaves": "JSON読込",
+      "openingMovie": "オープニングムービー",
+      "skipMovie": "スキップ [Space / Click]",
+      "language": "言語",
+      "langEn": "English (2006 SE)",
+      "langRu": "Русский (1997 + SE英語)",
+      "langJa": "日本語 (オリジナル)",
+      "voiceVolume": "ボイス音量",
+      "bgmVolume": "BGM音量",
+      "seVolume": "効果音音量",
+      "timingMode": "進行モード",
+      "timingSync": "ボイス同期（オリジナル）",
+      "timingClick": "クリック送り",
+      "showJpSub": "日本語字幕を併記する",
+      "ruBitmapMode": "ロシア語字幕スタイル",
+      "ruBitmapAuthentic": "1997ビットマップ + 特別編字幕",
+      "fullscreen": "全画面",
+      "unlockAllAlbum": "全CG解放",
+      "noLog": "ログはまだありません。",
+      "chaptersNote": "ストーリー各章、特別編追加シナリオ、全4エンディングへ直接ジャンプできます。"
+    }
+  }
+}

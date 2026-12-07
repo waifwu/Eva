@@ -1,0 +1,50 @@
+# Neon Genesis Evangelion: Girlfriend of Steel — Special Edition (Web Port)
+
+A zero-dependency browser port of **Neon Genesis Evangelion: Girlfriend of Steel Special Edition (2006)** with live **English (2006 SE)**, **Russian (1997 patch bitmaps + English retained for new 2006 SE scenes)**, and **Japanese (original script text)** switching.
+
+## Requirements
+
+- **Node.js 20+** (zero npm packages required — uses Node built-ins only)
+- A local copy of the **2006 Special Edition** game folder (containing `text.idx`/`text.lb5`, `eve1024.*`, `face1024.*`, `film1024.*`, `textbmp.*`, `bg02.*`, `music.*`, `se.*`, `voice.*`, etc.) placed in either:
+  - `./game-data/` inside this repo,
+  - `~/Downloads/Neon Genesis Evangelion Girlfriend of Steel Special Edition/`, or
+  - any directory pointed to by `GOS_SE_DIR`.
+
+## Quick Start
+
+```bash
+npm start
+```
+
+Or with a custom game directory / port:
+
+```bash
+GOS_SE_DIR="/path/to/Neon Genesis Evangelion Girlfriend of Steel Special Edition" PORT=5173 npm start
+```
+
+Then open **http://127.0.0.1:5173/** in your browser.
+
+## Verify All 62 Scripts & Decoders
+
+```bash
+npm run verify
+```
+
+## Controls
+- **Click / `Space` / `Enter`**: Advance dialogue or skip wait
+- **`Esc` / `Backspace`** (or top-left `☰`): Toggle the left-side Pause Menu (pauses timer & voice playback)
+- **`L`**: Cycle subtitle & UI language live (`EN` → `RU` → `日本語`)
+
+## Architecture & Features
+- **Direct archive streaming & on-the-fly decoding** ([server/decoders.mjs](server/decoders.mjs), [server/server.mjs](server/server.mjs)):
+  - `BP3` 24-bit (`0x88888888`) and 32-bit RGBA (`0x88888899`) images (`eve1024`, `eve2048`, `event`, `face1024`, `bg02`, `frame`, `stafroll`, `textbmp`)
+  - `DFS1` / `DFS0` `.ZDF` multi-frame animations (`film1024`, `film2048`, `event`)
+  - 1997 Russian patch `.BP2` subtitle bitmaps (`data/ru/TEXTBMP.DAT` + `data/ru/TEXTBMP.TXT`, 2,897 entries)
+  - HTTP `206 Partial Content` WAV streaming directly from `music.bin`, `se.bin`, and `voice.bin`
+  - H.264/AAC opening movie (`public/movie/opening.mp4`)
+- **Language Support (`EN` / `RU` / `日本語`)**:
+  - **EN**: Official 2006 Special Edition subtitle bitmaps (`textbmp.lb5`, 3,424 entries).
+  - **RU**: Authentic 1997 Russian patch subtitle bitmaps for all 2,821 shared dialogue occurrences (`RU · 1997 Patch`), while all 520 new 2006 Special Edition scene lines (`ja001`, `ja002`, `ja003`, SE ending lines in `ava039b`) automatically stay in English (`2006 SE Scene · EN`).
+  - **日本語**: Original decrypted 2006 SE script text directly from `text.lb5`.
+- **Full 2006 SE Engine** ([server/script-parser.mjs](server/script-parser.mjs), [public/js/vm.js](public/js/vm.js), [public/js/stage.js](public/js/stage.js), [public/js/audio.js](public/js/audio.js)):
+  - Executes all 62 decrypted scripts with variables/arrays, indented `if`/`loop` blocks, `call`/`return`, Adventure Exploration (`%cmnd`), Story Choices (`%select`), HD `face1024` portraits, `%sprite` layered cel animations & AND masks, `%film` ZDF playback, `%selSpeed` camera pan & shake, animated `bg02` Title Screen, on-screen subtitles, Save/Load (12 slots + JSON export/import), Backlog, Chapter/Ending Jump, and paginated 825-CG Album.
