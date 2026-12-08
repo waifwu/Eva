@@ -1,5 +1,6 @@
 import { AudioEngine } from './audio.js';
 import { StageRenderer } from './stage.js';
+import { LINE_BITMAP_H } from './stage-core.js';
 import { ScriptVM } from './vm.js';
 
 const STORAGE_SETTINGS = 'gos_se_web_settings_v1';
@@ -11,7 +12,7 @@ const state = {
   lang: 'en', // 'en' | 'ru' | 'ja'
   timingMode: 'sync', // 'sync' | 'click'
   showJpSub: false,
-  volumes: { voice: 0.9, bgm: 0.55, se: 0.75 },
+  volumes: { voice: 1, bgm: 1, se: 1 }, // the original plays every channel at full level
   info: null,
   translations: null,
   ruIdSet: new Set(),
@@ -23,31 +24,16 @@ const state = {
   currentLocation: '',
   currentSceneTitle: '',
   pendingChoices: null,
-  pendingCmnd: null,
+  pendingChoiceOpts: null,
   onTitle: true,
 };
 
 // ---- DOM References ----
 const $ = (id) => document.getElementById(id);
 const canvas = $('stage-canvas');
-const portraitLayer = $('portrait-layer');
-const fadeOverlay = $('fade-overlay');
 const titleOverlay = $('title-overlay');
 const movieOverlay = $('movie-overlay');
 const openingVideo = $('opening-video');
-const choiceOverlay = $('choice-overlay');
-const choiceList = $('choice-list');
-const cmndOverlay = $('cmnd-overlay');
-const cmndSubmenu = $('cmnd-submenu');
-const subtitleOverlay = $('subtitle-overlay');
-const speakerBadge = $('speaker-badge');
-const locationBadge = $('location-badge');
-const subSourceBadge = $('sub-source-badge');
-const subtitleBox = $('subtitle-box');
-const subtitleImg = $('subtitle-img');
-const subtitleText = $('subtitle-text');
-const subtitleJpSecondary = $('subtitle-jp-secondary');
-const advanceIndicator = $('advance-indicator');
 const stageToast = $('stage-toast');
 
 const dlgSaveLoad = $('dlg-saveload');
@@ -64,7 +50,7 @@ const drawerScroller = pauseDrawer.querySelector('.Drawer-scroller');
 const drawerSheet = pauseDrawer.querySelector('.Drawer-sheet');
 
 const audio = new AudioEngine();
-const stage = new StageRenderer(canvas, portraitLayer, fadeOverlay);
+const stage = new StageRenderer(canvas);
 
 // ---- Persistence Helpers ----
 function loadSettings() {
@@ -169,156 +155,65 @@ function showToast(msg) {
   showToast._t = setTimeout(() => { stageToast.hidden = true; }, 2000);
 }
 
-// ---- Subtitle Rendering ----
-function syncSubtitleOverlayVisibility() {
-  const hasContent = Boolean(state.currentDialogue) || !locationBadge.hidden;
-  subtitleOverlay.hidden = state.onTitle || !hasContent;
-}
-
+// ---- Dialogue line ----
+// The line is drawn by the stage on the game canvas, in the band under the picture, as the original does:
+// no speaker name, no location label, no click marker.
 function renderCurrentDialogue() {
   const dlg = state.currentDialogue;
-  if (!dlg) {
-    speakerBadge.hidden = true;
-    subSourceBadge.hidden = true;
-    subtitleImg.hidden = true;
-    subtitleImg.removeAttribute('src');
-    subtitleText.hidden = true;
-    subtitleJpSecondary.hidden = true;
-    syncSubtitleOverlayVisibility();
+  if (!dlg || state.onTitle) {
+    stage.clearSubtitle();
     return;
   }
-
-  const spk = localizeSpeaker(dlg.speaker);
-  speakerBadge.textContent = spk;
-  speakerBadge.hidden = !spk;
-
   if (state.lang === 'ja') {
-    subtitleImg.hidden = true;
-    subtitleText.textContent = dlg.jp || '';
-    subtitleText.hidden = false;
-    subtitleJpSecondary.hidden = true;
-    subSourceBadge.textContent = '日本語 (2006 SE)';
-    subSourceBadge.className = 'sub-source-badge';
-    subSourceBadge.hidden = false;
-  } else {
-    subtitleText.hidden = true;
-    const isRu = state.lang === 'ru';
-    const hasRuBmp = state.ruIdSet.has(dlg.id);
-    // For new 2006 SE scenes in RU mode, server automatically serves authentic 2006 SE English bitmap!
-    subtitleImg.src = `/api/sub/${state.lang}/${encodeURIComponent(dlg.id)}`;
-    subtitleImg.alt = dlg.jp || dlg.id;
-    subtitleImg.hidden = false;
-
-    if (isRu && hasRuBmp) {
-      subSourceBadge.textContent = 'RU · 1997 Patch';
-      subSourceBadge.className = 'sub-source-badge';
-    } else if (isRu && !hasRuBmp) {
-      subSourceBadge.textContent = '2006 SE Scene · EN';
-      subSourceBadge.className = 'sub-source-badge se-en';
-    } else {
-      subSourceBadge.textContent = 'EN · 2006 SE';
-      subSourceBadge.className = 'sub-source-badge';
-    }
-    subSourceBadge.hidden = false;
-
-    if (state.showJpSub && dlg.jp) {
-      subtitleJpSecondary.textContent = dlg.jp;
-      subtitleJpSecondary.hidden = false;
-    } else {
-      subtitleJpSecondary.hidden = true;
-    }
+    stage.showSubtitleText(dlg.jp || '');
+    return;
   }
-  syncSubtitleOverlayVisibility();
+  // In Russian mode the server falls back to the 2006 English bitmap for scenes the 1997 patch lacks.
+  const secondary = state.showJpSub && dlg.jp ? dlg.jp : '';
+  stage.showSubtitleBitmap(`/api/sub/${state.lang}/${encodeURIComponent(dlg.id)}`, secondary);
 }
 
-function renderLocationBadge() {
-  const txt = localizeLocation(state.currentLocation, state.currentSceneTitle);
-  locationBadge.textContent = txt ? `◆ ${txt}` : '';
-  locationBadge.hidden = !txt;
-  syncSubtitleOverlayVisibility();
+// ---- Choice window & Adventure Command UI ----
+let choiceTicket = 0;
+
+function choiceLabels(items, opts = state.pendingChoiceOpts) {
+  // the targets of a command-menu button have their own translation table
+  const localize = opts && opts.cmnd ? localizeCmndLabel : localizeChoiceLabel;
+  return items.map((item) => localize(item.labelEn, item.labelJp));
 }
 
-// ---- Choice & Adventure Command UI ----
-function renderChoices(items) {
+function renderChoices(items, opts = {}) {
   state.pendingChoices = items;
-  choiceList.innerHTML = '';
-  items.forEach((item, idx) => {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'choice-btn';
-    btn.textContent = localizeChoiceLabel(item.labelEn, item.labelJp);
-    btn.addEventListener('click', () => {
-      choiceOverlay.hidden = true;
-      state.pendingChoices = null;
-      vm.selectChoice(idx);
-    });
-    choiceList.appendChild(btn);
+  state.pendingChoiceOpts = opts;
+  const ticket = ++choiceTicket;
+  stage.openMenu(choiceLabels(items), { cancel: Boolean(opts.cancel) }).then((idx) => {
+    if (ticket !== choiceTicket) return;
+    state.pendingChoices = null;
+    vm.selectChoice(idx);
   });
-  choiceOverlay.hidden = false;
 }
 
-function renderCmndHud(cfg) {
-  state.pendingCmnd = cfg;
-  cmndSubmenu.hidden = true;
-  cmndSubmenu.innerHTML = '';
+function dismissChoices() {
+  choiceTicket++;
+  state.pendingChoices = null;
+  stage.closeMenu();
+}
 
-  const btnLook = $('cmnd-look');
-  const btnTalk = $('cmnd-talk');
-  const btnThink = $('cmnd-think');
-  const btnMove = $('cmnd-move');
-  const btnSys = $('cmnd-system');
+// The command menu of the exploration scenes is drawn by the stage on the game canvas; the script VM decides
+// what a button does.
+let cmndTicket = 0;
 
-  const hasLook = Boolean(cfg.look || cfg.lookList.length > 0);
-  const hasTalk = Boolean(cfg.talk || cfg.talkList.length > 0);
-  const hasThink = Boolean(cfg.think);
-  const hasMove = Boolean(cfg.move || cfg.moveList.length > 0);
+function openCmndMenu(opts = {}) {
+  const ticket = ++cmndTicket;
+  stage.openCmnd({ think: Boolean(opts.think) }).then((verb) => {
+    if (ticket !== cmndTicket) return;
+    vm.selectCmnd(verb);
+  });
+}
 
-  btnLook.disabled = !hasLook;
-  btnTalk.disabled = !hasTalk;
-  btnThink.disabled = !hasThink;
-  btnMove.disabled = !hasMove;
-  btnSys.disabled = false;
-
-  const openSubmenu = (list) => {
-    cmndSubmenu.innerHTML = '';
-    for (const item of list) {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'cmnd-sub-btn';
-      b.textContent = localizeCmndLabel(item.labelEn, item.target);
-      b.addEventListener('click', () => {
-        cmndOverlay.hidden = true;
-        cmndSubmenu.hidden = true;
-        state.pendingCmnd = null;
-        vm.selectCmnd({ target: item.target, isCall: item.isCall });
-      });
-      cmndSubmenu.appendChild(b);
-    }
-    cmndSubmenu.hidden = false;
-  };
-
-  btnLook.onclick = () => {
-    if (cfg.lookList.length > 0) return openSubmenu(cfg.lookList);
-    if (cfg.look) { cmndOverlay.hidden = true; state.pendingCmnd = null; vm.selectCmnd(cfg.look); }
-  };
-  btnTalk.onclick = () => {
-    if (cfg.talkList.length > 0) return openSubmenu(cfg.talkList);
-    if (cfg.talk) { cmndOverlay.hidden = true; state.pendingCmnd = null; vm.selectCmnd(cfg.talk); }
-  };
-  btnThink.onclick = () => {
-    if (cfg.think) { cmndOverlay.hidden = true; state.pendingCmnd = null; vm.selectCmnd(cfg.think); }
-  };
-  btnMove.onclick = () => {
-    if (cfg.moveList.length > 0) return openSubmenu(cfg.moveList);
-    if (cfg.move) { cmndOverlay.hidden = true; state.pendingCmnd = null; vm.selectCmnd(cfg.move); }
-  };
-  btnSys.onclick = () => {
-    cmndOverlay.hidden = true;
-    state.pendingCmnd = null;
-    vm.selectCmnd({ type: 'system' });
-  };
-
-  cmndOverlay.hidden = false;
+function closeCmndMenu() {
+  cmndTicket++;
+  stage.closeCmnd();
 }
 
 // ---- Opening Movie ----
@@ -361,9 +256,8 @@ async function enterTitleScreen() {
   state.currentLocation = '';
   state.currentSceneTitle = '';
   renderCurrentDialogue();
-  renderLocationBadge();
-  choiceOverlay.hidden = true;
-  cmndOverlay.hidden = true;
+  dismissChoices();
+  closeCmndMenu();
   titleOverlay.hidden = false;
   refreshContinueButton();
   await stage.showTitleScreen();
@@ -394,25 +288,24 @@ const vm = new ScriptVM({
     onLocation(loc, sceneTitle) {
       state.currentLocation = loc;
       state.currentSceneTitle = sceneTitle;
-      renderLocationBadge();
     },
-    onChoices(items) {
-      renderChoices(items);
+    onChoices(items, opts) {
+      renderChoices(items, opts);
     },
-    onCmnd(cfg) {
-      renderCmndHud(cfg);
+    onCmndOpen(opts) {
+      openCmndMenu(opts);
+    },
+    onCmndClose() {
+      closeCmndMenu();
     },
     onHideOverlays() {
-      choiceOverlay.hidden = true;
-      cmndOverlay.hidden = true;
-      cmndSubmenu.hidden = true;
+      dismissChoices();
+      closeCmndMenu();
     },
     onUnlockCg(cgName) {
       unlockCg(cgName);
     },
-    onWaiting(isWaiting) {
-      advanceIndicator.hidden = !isWaiting;
-    },
+    onWaiting() {},
     onTitle() {
       enterTitleScreen();
     },
@@ -743,6 +636,8 @@ function openChaptersDialog() {
       dlgChapters.close();
       state.onTitle = false;
       titleOverlay.hidden = true;
+      // a chapter opened from this list starts as it would in the middle of a game, lines already shown
+      if (!stage.subtitleSeenH) stage.subtitleSeenH = LINE_BITMAP_H;
       await vm.startScript(ch.id, ch.label === '0,0' ? '' : ch.label, true);
     };
     list.appendChild(btn);
@@ -809,11 +704,8 @@ function applyLanguage(newLang) {
   });
 
   updateDrawerContext();
-  stage.refreshPortraitNames();
   renderCurrentDialogue();
-  renderLocationBadge();
-  if (state.pendingChoices && !choiceOverlay.hidden) renderChoices(state.pendingChoices);
-  if (state.pendingCmnd && !cmndOverlay.hidden) renderCmndHud(state.pendingCmnd);
+  if (state.pendingChoices && stage.menuActive) stage.setMenuLabels(choiceLabels(state.pendingChoices));
 }
 
 // ---- Event Bindings ----
@@ -846,13 +738,20 @@ function bindEvents() {
   });
   $('btn-title-settings').addEventListener('click', () => openSettingsDialog());
 
-  // Stage & Subtitle click to advance
-  canvas.addEventListener('click', () => {
-    if (!state.onTitle && choiceOverlay.hidden && cmndOverlay.hidden) vm.userAdvance();
+  // Left and right mouse buttons both end the hold after a line; while the choice window is open the click
+  // belongs to it (right button = cancel, where the script allows one), and while the command menu waits
+  // for a button only a left click on one of its buttons does anything.
+  const stageClick = (e, rightButton) => {
+    if (state.onTitle) return;
+    if (stage.menuActive) stage.menuClick(e, rightButton);
+    else if (stage.cmndActive) { if (!rightButton) stage.cmndClick(e); }
+    else vm.userAdvance();
+  };
+  canvas.addEventListener('mousedown', (e) => {
+    if (e.button === 0) stageClick(e, false);
+    else if (e.button === 2) stageClick(e, true);
   });
-  subtitleOverlay.addEventListener('click', () => {
-    if (!state.onTitle && choiceOverlay.hidden && cmndOverlay.hidden) vm.userAdvance();
-  });
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
   // Side Drawer controls
   $('btn-auto').addEventListener('click', (e) => {
@@ -991,9 +890,11 @@ function bindEvents() {
 
     if (document.querySelector('dialog[open]')) return;
 
+    // A convenience of this port: Space and Enter stand for a left click. The original, as installed,
+    // takes nothing from the keyboard but Esc, Alt+Enter and Alt+F4 (its DEBUG_KEY setting is off).
     if (e.code === 'Space' || e.code === 'Enter') {
       if (tag === 'BUTTON') return;
-      if (!state.onTitle && choiceOverlay.hidden && cmndOverlay.hidden) {
+      if (!state.onTitle && !stage.menuActive && !stage.cmndActive) {
         e.preventDefault();
         vm.userAdvance();
       }
@@ -1012,7 +913,6 @@ async function init() {
   loadUnlockedAlbum();
   setupDialogFallbacks();
   setupPauseDrawer();
-  stage.setSpeakerLocalizer(localizeSpeaker);
   audio.setVolumes(state.volumes);
   vm.timingMode = state.timingMode;
 

@@ -9,33 +9,10 @@
 <body>
   <div id="app" class="app-shell">
     <main class="viewport-frame" aria-label="Game Viewport">
-      <!-- Full-bleed 1024x554 HD Anime Stage -->
+      <!-- The game window, 1024x666: the 1024x554 picture area and the band under it that holds the dialogue line -->
       <div class="stage-wrapper">
       <div id="stage-container" class="stage-container">
-        <canvas id="stage-canvas" width="1024" height="554"></canvas>
-
-        <!-- HD Character Portrait Slots (face1024) -->
-        <div id="portrait-layer" class="portrait-layer formation-2" aria-hidden="true">
-          <div id="face-slot-0" class="face-slot slot-0">
-            <img alt="">
-            <span class="face-name"></span>
-          </div>
-          <div id="face-slot-1" class="face-slot slot-1">
-            <img alt="">
-            <span class="face-name"></span>
-          </div>
-          <div id="face-slot-2" class="face-slot slot-2">
-            <img alt="">
-            <span class="face-name"></span>
-          </div>
-          <div id="face-slot-3" class="face-slot slot-3">
-            <img alt="">
-            <span class="face-name"></span>
-          </div>
-        </div>
-
-        <!-- Screen Fade / Flash Layer -->
-        <div id="fade-overlay" class="fade-overlay"></div>
+        <canvas id="stage-canvas" width="1024" height="666"></canvas>
 
         <!-- Subtle corner trigger to open Side Pause Menu (also Esc / Backspace) -->
         <button
@@ -68,38 +45,6 @@
             Skip Opening [Space / Click]
           </button>
         </section>
-
-        <!-- Story Choice Overlay (%select / select) -->
-        <section id="choice-overlay" class="choice-overlay" hidden aria-label="Story Choice">
-          <div id="choice-list" class="choice-list"></div>
-        </section>
-
-        <!-- Adventure Exploration HUD (%cmnd) -->
-        <section id="cmnd-overlay" class="cmnd-overlay" hidden aria-label="Exploration Commands">
-          <div class="cmnd-bar">
-            <button type="button" id="cmnd-look" class="cmnd-btn" data-i18n="look">Look</button>
-            <button type="button" id="cmnd-talk" class="cmnd-btn" data-i18n="talk">Talk</button>
-            <button type="button" id="cmnd-think" class="cmnd-btn" data-i18n="think">Think</button>
-            <button type="button" id="cmnd-move" class="cmnd-btn" data-i18n="move">Move</button>
-            <button type="button" id="cmnd-system" class="cmnd-btn" data-i18n="system">System</button>
-          </div>
-          <div id="cmnd-submenu" class="cmnd-submenu" hidden></div>
-        </section>
-
-        <!-- On-Screen Subtitle Overlay -->
-        <div id="subtitle-overlay" class="subtitle-overlay" hidden>
-          <div class="dialogue-meta">
-            <span id="speaker-badge" class="speaker-badge" hidden></span>
-            <span id="location-badge" class="location-badge" hidden></span>
-            <span id="sub-source-badge" class="sub-source-badge" hidden></span>
-          </div>
-          <div id="subtitle-box" class="subtitle-box" tabindex="0" role="button" aria-label="Advance dialogue">
-            <img id="subtitle-img" class="subtitle-img" alt="" hidden>
-            <p id="subtitle-text" class="subtitle-text" hidden></p>
-            <p id="subtitle-jp-secondary" class="subtitle-jp-secondary" hidden></p>
-            <span id="advance-indicator" class="advance-indicator" hidden>▼</span>
-          </div>
-        </div>
 
         <!-- Toast notification -->
         <div id="stage-toast" class="stage-toast" role="status" aria-live="polite" hidden></div>

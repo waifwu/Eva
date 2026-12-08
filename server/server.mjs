@@ -186,13 +186,23 @@ export function createAssetStore(seDir = SE_DIR, ruDir = RU_DIR) {
     return result;
   }
 
-  function getFacePng(name) {
+  /**
+   * `set` names the face set to look in first ('face', 'face512' or 'face1024'), as the game's
+   * FACE_TEXTURE_SIZE setting does; without it the largest set that has the picture is used.
+   */
+  function getFacePng(name, set = '') {
     const key = name.replace(/\.[^.]+$/, '').toLowerCase();
-    const cacheKey = `face:${key}`;
+    const order = ['face1024', 'face512', 'face'];
+    const first = order.includes(set) ? set : '';
+    const cacheKey = `face:${first}:${key}`;
     const hit = pngCache.get(cacheKey);
     if (hit) return hit;
 
-    const entry = lb5.face1024.map.get(key) || lb5.face512.map.get(key) || lb5.face.map.get(key);
+    let entry = null;
+    for (const arc of first ? [first, ...order] : order) {
+      entry = lb5[arc]?.map.get(key) || null;
+      if (entry) break;
+    }
     if (!entry) return null;
     const img = decodeEntry(entry);
     const png = encodePng(img.width, img.height, img.rgba, 4);
@@ -501,7 +511,7 @@ export function startServer(port = PORT) {
 
       if (p.startsWith('/api/face/')) {
         const name = p.slice('/api/face/'.length);
-        const img = store.getFacePng(name);
+        const img = store.getFacePng(name, url.searchParams.get('arc') || '');
         if (!img) {
           res.writeHead(404);
           res.end(`Face not found: ${name}`);
@@ -510,6 +520,9 @@ export function startServer(port = PORT) {
         res.writeHead(200, {
           'Content-Type': 'image/png',
           'Content-Length': img.png.length,
+          'X-Image-Archive': img.archive,
+          'X-Image-Width': String(img.width),
+          'X-Image-Height': String(img.height),
           'Cache-Control': 'public, max-age=86400',
         });
         res.end(img.png);
