@@ -88,9 +88,9 @@ for (const [stem, sc] of store.scripts.entries()) {
       const targetStem = ins.target.replace(/\.[^.]+$/, '').toLowerCase();
       assert(store.scripts.has(targetStem), `Missing load script ${targetStem} from ${stem}:${ins.lineNo}`);
     } else if (ins.op === 'cmd') {
-      if (ins.cmd === '%s' && ins.args[0]) {
+      if ((ins.cmd === '%s' || ins.cmd === '%event' || ins.cmd === '%selCreate' || ins.cmd === '%selSpeed.Create') && ins.args[0]) {
         if (!store.getImagePng(ins.args[0])) {
-          console.error(`Missing %s image ${ins.args[0]} in ${stem}:${ins.lineNo}`);
+          console.error(`Missing ${ins.cmd} image ${ins.args[0]} in ${stem}:${ins.lineNo}`);
           missingAssets++;
         }
       } else if ((ins.cmd === '%face' || ins.cmd === '%face2') && ins.args[2]) {
@@ -103,7 +103,7 @@ for (const [stem, sc] of store.scripts.entries()) {
           console.error(`Missing %faceX ${ins.args[1]} in ${stem}:${ins.lineNo}`);
           missingAssets++;
         }
-      } else if ((ins.cmd === '%sound.play' || ins.cmd === '%sound.playrepeat') && ins.args[0]) {
+      } else if ((ins.cmd === '%sound.play' || ins.cmd === '%sound.playrepeat' || ins.cmd === 'se1.play' || ins.cmd === 'se2.play') && ins.args[0]) {
         if (!store.findAudio(ins.args[0])) {
           console.error(`Missing audio ${ins.args[0]} in ${stem}:${ins.lineNo}`);
           missingAssets++;

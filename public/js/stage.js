@@ -24,6 +24,10 @@ export class StageRenderer {
     this.bgFadeStart = 0;
     this.bgFadeDur = 0;
 
+    // %event picture (own layer, closed by %eventclose)
+    this.eventName = null;
+    this.eventImg = null;
+
     // Animated Title Screen (bg02 assets)
     this.titleAssets = null;
     this.titleAngle = 0;
@@ -104,6 +108,8 @@ export class StageRenderer {
   }
 
   clearAllGameplayLayers() {
+    this.eventName = null;
+    this.eventImg = null;
     this.bgName = null;
     this.bgImg = null;
     this.bgPrevImg = null;
@@ -144,6 +150,20 @@ export class StageRenderer {
     }
   }
 
+  async setEvent(name) {
+    const clean = String(name || '').trim();
+    if (!clean) return;
+    const img = await this.loadImage(`/api/img/${encodeURIComponent(clean)}`);
+    if (!img) return;
+    this.eventName = clean;
+    this.eventImg = img;
+  }
+
+  clearEvent() {
+    this.eventName = null;
+    this.eventImg = null;
+  }
+
   clearBackground() {
     this.bgName = null;
     this.bgImg = null;
@@ -151,6 +171,8 @@ export class StageRenderer {
   }
 
   setFade(opacity, white = false, durationMs = 300) {
+    this.fadeOpacity = Number(opacity) || 0;
+    this.fadeWhite = !!white;
     this.fadeOverlay.style.transitionDuration = `${durationMs}ms`;
     this.fadeOverlay.classList.toggle('white', white);
     this.fadeOverlay.style.opacity = String(opacity);
@@ -331,6 +353,7 @@ export class StageRenderer {
       type: kind,
       name: clean,
       mask,
+      url,
       img,
       x: 0,
       y: 0,
@@ -531,16 +554,54 @@ export class StageRenderer {
   }
 
   exportState() {
+    const sc = this.scrollState;
+    const film = this.filmAnim;
     return {
+      v: 2,
       bgName: this.bgName,
+      eventName: this.eventName,
       faceFormation: this.faceFormation,
       faces: structuredClone(this.faces),
+      fade: { opacity: this.fadeOpacity || 0, white: !!this.fadeWhite },
+      // %selSpeed pan / shake layer
+      selSpeed: {
+        names: this.selSpeedImgs.map((it) => it.name),
+        activeIdx: this.selSpeedActiveIdx,
+        scroll: sc ? { idx: sc.idx, x: sc.x, y: sc.y, dx: sc.dx, dy: sc.dy, stepMs: sc.stepMs, running: !!sc.running && !sc.doneResolve } : null,
+        pending: this._pendingScroll ? { ...this._pendingScroll } : null,
+        timerMs: this._scrollTimerMs ?? null,
+        bure: { active: this.bureState.active, idx: this.bureState.idx, ampX: this.bureState.ampX, ampY: this.bureState.ampY, timerMs: this.bureState.timerMs },
+      },
+      // %sprite layers (pictures are re-fetched from their saved URL)
+      sprite: {
+        active: this.spriteActive,
+        colorKey: this.spriteColorKey,
+        timerMs: this.spriteTimerMs,
+        pendingMask: this.spritePendingMask,
+        seqCellIdx: this._seqCellIdx ?? 0,
+        items: this.spriteItems.map(({ img, ...rest }) => ({ ...rest })),
+        // only a background (thread) loop keeps running across a save; a blocking one is re-run by its own script line
+        loop: this.spriteLoop && this.spriteLoop.thread ? { remaining: this.spriteLoop.remaining } : null,
+      },
+      // %film layer
+      film: {
+        active: this.filmActive,
+        visible: this.filmVisible,
+        bgEnable: this.filmBgEnable,
+        timerMs: this.filmTimerMs,
+        frameIdx: this.filmFrameIdx,
+        list: this.filmList.map((f) => ({ name: f.name, xo: f.xo, yo: f.yo })),
+        anim: film && !film.resolve ? { start: film.start, end: film.end, loop: film.loop, bure: film.bure } : null,
+      },
     };
   }
 
   async importState(st) {
     this.clearAllGameplayLayers();
+    this._pendingScroll = null;
+    this._seqCellIdx = 0;
     this.mode = 'game';
+    this.setFade(0, false, 0);
     if (!st) return;
     if (st.faceFormation) this.setFaceFormation(st.faceFormation);
     if (st.bgName) await this.setBackground(st.bgName, 0);
@@ -552,6 +613,62 @@ export class StageRenderer {
         }
       }
     }
+    // Saves written before v2 carry only the fields above; everything below is optional.
+    const now = performance.now();
+    const ss = st.selSpeed;
+    if (ss && Array.isArray(ss.names)) {
+      for (const name of ss.names) await this.selSpeedCreate(name);
+      if (ss.timerMs != null) this._scrollTimerMs = ss.timerMs;
+      this._pendingScroll = ss.pending ? { ...ss.pending } : null;
+      const idx = Number(ss.activeIdx);
+      if (idx >= 0 && this.selSpeedImgs[idx]?.img) {
+        this.selSpeedActiveIdx = idx;
+        const sc = ss.scroll;
+        this.scrollState = sc
+          ? { idx: sc.idx, x: sc.x, y: sc.y, dx: sc.dx, dy: sc.dy, stepMs: sc.stepMs || 30, lastTick: now, running: !!sc.running, doneResolve: null }
+          : { idx, x: 0, y: 0, dx: 0, dy: 0, stepMs: 30, lastTick: now, running: false };
+      }
+      if (ss.bure) {
+        Object.assign(this.bureState, { idx: ss.bure.idx || 0, ampX: ss.bure.ampX || 0, ampY: ss.bure.ampY || 0, timerMs: ss.bure.timerMs || 30, ox: 0, oy: 0, lastTick: now });
+        this.bureState.active = !!ss.bure.active;
+      }
+    }
+    const sp = st.sprite;
+    if (sp && Array.isArray(sp.items)) {
+      this.spriteColorKey = sp.colorKey || 'black';
+      if (sp.timerMs) this.spriteTimerMs = sp.timerMs;
+      this.spritePendingMask = sp.pendingMask || null;
+      this._seqCellIdx = sp.seqCellIdx || 0;
+      const items = [];
+      for (const it of sp.items) {
+        const img = it.url ? await this.loadImage(it.url) : null;
+        items.push({ ...it, img });
+      }
+      this.spriteItems = items;
+      this.spriteActive = !!sp.active;
+      if (sp.loop && sp.loop.remaining > 0) {
+        this.spriteLoop = { remaining: sp.loop.remaining, lastTick: now, thread: true, resolve: null };
+      }
+    }
+    const fm = st.film;
+    if (fm && Array.isArray(fm.list) && fm.list.length > 0) {
+      let first = true;
+      for (const f of fm.list) {
+        await this.filmLoad(f.name, !first, f.xo, f.yo);
+        first = false;
+      }
+      if (fm.timerMs) this.filmTimerMs = fm.timerMs;
+      this.filmBgEnable = !!fm.bgEnable;
+      this.filmActive = !!fm.active;
+      this.filmVisible = !!fm.visible;
+      const total = this.getTotalFilmFrames();
+      this.filmFrameIdx = Math.max(0, Math.min(Math.max(0, total - 1), Number(fm.frameIdx) || 0));
+      if (fm.anim && total > 0) {
+        this.filmAnim = { start: fm.anim.start, end: fm.anim.end, loop: !!fm.anim.loop, bure: !!fm.anim.bure, lastTick: now, resolve: null };
+      }
+    }
+    if (st.eventName) await this.setEvent(st.eventName);
+    if (st.fade && st.fade.opacity > 0) this.setFade(st.fade.opacity, !!st.fade.white, 0);
   }
 
   // ---- Render Loop ----
@@ -699,6 +816,13 @@ export class StageRenderer {
         }
         rem -= f.meta.numFrames;
       }
+    }
+
+    // 5. %event picture: a small inset (400x313 / 320x250 / 444x347 in the 1024-wide set), shown at its own size
+    if (this.eventImg) {
+      const w = this.eventImg.width;
+      const h = this.eventImg.height;
+      ctx.drawImage(this.eventImg, Math.round((STAGE_W - w) / 2), Math.round((STAGE_H - h) / 2), w, h);
     }
   }
 

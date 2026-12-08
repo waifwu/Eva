@@ -212,7 +212,9 @@ export function decodeBp3(buf) {
       const bitCount = BP3_BIT_COUNT[rmode];
       const rgbRowBytes = (bitCount * cx) >> 3;
       const rgbStart = pos;
-      pos += rgbRowBytes * cy;
+      // 4-bit blocks pack their nibbles across the whole block, not byte-aligned per row.
+      // Only differs from row alignment when the clipped block width is odd (right-edge blocks).
+      pos += rmode === 4 ? (cx * cy * 4 + 7) >> 3 : rgbRowBytes * cy;
 
       let alphaStart = -1;
       if (hasAlpha && amode === 2) {
@@ -246,8 +248,9 @@ export function decodeBp3(buf) {
             g = (((v >> 3) & 3) + c1) & 0xff;
             r = (((v >> 5) & 7) + c2) & 0xff;
           } else if (rmode === 4) {
-            const byte = buf[srcRow + (lx >> 1)];
-            const d = (lx & 1) ? (byte >> 4) : (byte & 0x0f);
+            const p = ly * cx + lx;
+            const byte = buf[rgbStart + (p >> 1)];
+            const d = (p & 1) ? (byte >> 4) : (byte & 0x0f);
             b = (c0 + d) & 0xff;
             g = (c1 + d) & 0xff;
             r = (c2 + d) & 0xff;

@@ -161,6 +161,13 @@ export class AudioEngine {
     }, ms / 10);
   }
 
+  /** True while a voice line is still sounding (a line held by the pause menu counts as active). */
+  isVoiceActive() {
+    if (!this.voiceTrack || this.voice.ended || this.voice.error) return false;
+    if (this.voice.paused) return !!this._voicePausedByMenu;
+    return true;
+  }
+
   getVoiceTimeMs() {
     if (!this.voiceTrack || this.voice.paused || this.voice.ended || Number.isNaN(this.voice.currentTime)) {
       return null;

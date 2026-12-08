@@ -362,6 +362,27 @@ export class ScriptVM {
     });
   }
 
+  _waitVoiceEnd(token) {
+    if (!this.audio.isVoiceActive()) return Promise.resolve('time');
+    return new Promise((resolve) => {
+      let iv = null;
+      const finish = (reason) => {
+        if (iv === null) return;
+        clearInterval(iv);
+        iv = null;
+        if (this._advanceResolve === skipFn) this._advanceResolve = null;
+        resolve(reason);
+      };
+      const skipFn = (reason) => finish(reason);
+      this._advanceResolve = skipFn;
+      iv = setInterval(() => {
+        if (token !== this.runToken) return finish('abort');
+        if (this.paused) return;
+        if (!this.audio.isVoiceActive()) finish('time');
+      }, 30);
+    });
+  }
+
   _sleep(ms, token) {
     if (ms <= 0) return Promise.resolve('time');
     return new Promise((resolve) => {
@@ -526,7 +547,7 @@ export class ScriptVM {
         if (ins.op === 'call') {
           // Intercept saveload system calls cleanly via our native UI modal!
           const norm = normalizeLabel(ins.target);
-          if (norm === 'システム' || norm === 'システムオープニング' || norm === 'SaveLoadMain') {
+          if (norm === 'システム' || norm === normalizeLabel('システムオープニング') || norm === 'SaveLoadMain') {
             await this.cb.onSaveModal();
             continue;
           }
@@ -642,6 +663,19 @@ export class ScriptVM {
       this.stage.clearBackground();
       return hadRecentDialogue;
     }
+    if (cmd === '%event') {
+      const name = args[0];
+      if (name) {
+        this.stage.setFade(0, false, 150);
+        await this.stage.setEvent(name);
+        this.cb.onUnlockCg(name.toLowerCase());
+      }
+      return hadRecentDialogue;
+    }
+    if (cmd === '%eventclose') {
+      this.stage.clearEvent();
+      return hadRecentDialogue;
+    }
     if (cmd === 'bg.open' || cmd === 'bg.load') {
       if (args[0]) {
         this.stage.setFade(0, false, 200);
@@ -754,6 +788,15 @@ export class ScriptVM {
       if (args[0]) this.audio.playSe(args[0], true);
       return hadRecentDialogue;
     }
+    if (cmd === 'se1.play' || cmd === 'se2.play') {
+      if (args[0]) this.audio.playSe(args[0], Number(args[1]) === 1);
+      return hadRecentDialogue;
+    }
+    if (cmd === 'voice.wait') {
+      // Hold until the voice line has finished (a click or skip moves on, pause holds).
+      if (!this.skipMode) await this._waitVoiceEnd(token);
+      return hadRecentDialogue;
+    }
     if (cmd === '%sound.stop' || cmd === 'se1.stop' || cmd === 'se2.stop') {
       this.audio.stopSe();
       return hadRecentDialogue;
@@ -800,7 +843,7 @@ export class ScriptVM {
     }
 
     // ---- %selSpeed (Pan & Shake) ----
-    if (cmd === '%selSpeed.Create') {
+    if (cmd === '%selSpeed.Create' || cmd === '%selCreate') {
       if (args[0]) await this.stage.selSpeedCreate(args[0]);
       return hadRecentDialogue;
     }
@@ -1158,6 +1201,11 @@ export class ScriptVM {
       location: this.location,
       sceneTitle: this.sceneTitle,
       currentDialogue: this.currentDialogue ? { ...this.currentDialogue } : null,
+      // the save menu pauses the clock; time spent with it open is not scene time
+      timer: {
+        elapsedMs: Math.max(0, performance.now() - this.timerStartMs - (this._pauseStartedMs > 0 ? performance.now() - this._pauseStartedMs : 0)),
+        delta: this.timerDelta || 0,
+      },
       stage: this.stage.exportState(),
       audio: this.audio.exportState(),
     };
@@ -1180,6 +1228,10 @@ export class ScriptVM {
     this.location = saveData.location || '';
     this.sceneTitle = saveData.sceneTitle || '';
     this.currentDialogue = saveData.currentDialogue || null;
+    // Older saves have no timer block: start the clock fresh, as a new scene would.
+    this.timerStartMs = performance.now() - (Number(saveData.timer?.elapsedMs) || 0);
+    this.timerDelta = Number(saveData.timer?.delta) || 0;
+    this.timerVoiceSynced = false;
 
     await this.stage.importState(saveData.stage);
     this.audio.importState(saveData.audio);

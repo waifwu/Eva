@@ -132,13 +132,14 @@ export function createAssetStore(seDir = SE_DIR, ruDir = RU_DIR) {
 
   function findImageEntry(name, preferredArc) {
     const key = name.replace(/\.[^.]+$/, '').toLowerCase();
+    const bmpName = `${key}.bmp`;
     const order = preferredArc
       ? [preferredArc, 'eve1024', 'event', 'eve2048', 'bg02', 'frame', 'stafroll']
       : ['eve1024', 'event', 'eve2048', 'bg02', 'frame', 'stafroll'];
     for (const arc of order) {
       const idx = lb5[arc];
       if (!idx) continue;
-      const hit = idx.map.get(key);
+      const hit = idx.map.get(bmpName) || idx.map.get(key);
       if (hit) {
         // Skip DFS inside event.lb5 when looking for a static image
         const fd = fds.get(hit.lb5Path);
@@ -205,9 +206,11 @@ export function createAssetStore(seDir = SE_DIR, ruDir = RU_DIR) {
     const cached = dfsCache.get(key);
     if (cached) return cached;
 
-    let entry = lb5.film1024.map.get(key) || lb5.film2048.map.get(key);
+    const zdfName = `${key}.zdf`;
+    let entry = lb5.film1024.map.get(zdfName) || lb5.film2048.map.get(zdfName)
+      || lb5.film1024.map.get(key) || lb5.film2048.map.get(key);
     if (!entry) {
-      const cand = lb5.event.map.get(key);
+      const cand = lb5.event.map.get(zdfName) || lb5.event.map.get(key);
       if (cand) {
         const hdr = readSlice(fds.get(cand.lb5Path), cand.offset, 4).toString('ascii');
         if (hdr === 'DFS1' || hdr === 'DFS0') entry = cand;
@@ -326,13 +329,22 @@ function sendJson(res, obj, status = 200) {
   res.end(body);
 }
 
+/** Turn a matched "bytes=a-b" header into [start, end]; "bytes=-N" means the last N bytes. */
+function resolveByteRange(m, totalSize) {
+  if (!m[1] && m[2]) {
+    return [Math.max(0, totalSize - Number.parseInt(m[2], 10)), totalSize - 1];
+  }
+  const start = m[1] ? Number.parseInt(m[1], 10) : 0;
+  const end = m[2] ? Math.min(totalSize - 1, Number.parseInt(m[2], 10)) : totalSize - 1;
+  return [start, end];
+}
+
 function sendBinarySlice(req, res, fd, baseOffset, totalSize, contentType) {
   const range = req.headers.range;
   if (range) {
     const m = range.match(/bytes=(\d*)-(\d*)/);
     if (m) {
-      const start = m[1] ? Number.parseInt(m[1], 10) : 0;
-      const end = m[2] ? Math.min(totalSize - 1, Number.parseInt(m[2], 10)) : totalSize - 1;
+      const [start, end] = resolveByteRange(m, totalSize);
       if (start > end || start >= totalSize) {
         res.writeHead(416, { 'Content-Range': `bytes */${totalSize}` });
         res.end();
@@ -375,8 +387,7 @@ function serveStaticFile(req, res, filePath) {
   if (range) {
     const m = range.match(/bytes=(\d*)-(\d*)/);
     if (m) {
-      const start = m[1] ? Number.parseInt(m[1], 10) : 0;
-      const end = m[2] ? Math.min(stat.size - 1, Number.parseInt(m[2], 10)) : stat.size - 1;
+      const [start, end] = resolveByteRange(m, stat.size);
       if (start > end || start >= stat.size) {
         res.writeHead(416, { 'Content-Range': `bytes */${stat.size}` });
         res.end();
@@ -404,8 +415,8 @@ function serveStaticFile(req, res, filePath) {
 
 const CHAPTERS = [
   { id: 'ava011', label: '0,0', en: 'Prologue — Mysterious Moving Object', ru: 'Пролог — Загадочный объект в небе', ja: 'プロローグ・謎の移動物体', tag: 'story' },
-  { id: 'game01', label: '', en: 'Chapter 1 — First Day at School (Exploration)', ru: 'Глава 1 — Первый день в школе (Исследование)', ja: '第1章・初めての学校（探索）', tag: 'adventure' },
-  { id: 'ava021', label: '', en: 'Chapter 2 — Mana Kirishima Transfers In', ru: 'Глава 2 — Новенькая Мана Кирисима', ja: '第2章・霧島マナ転校', tag: 'story' },
+  { id: 'ava021', label: '', en: 'Chapter 1 — Mana Kirishima Transfers In', ru: 'Глава 1 — Новенькая Мана Кирисима', ja: '第1章・霧島マナ転校', tag: 'story' },
+  { id: 'game01', label: '', en: 'Chapter 2 — First Day at School (Exploration)', ru: 'Глава 2 — Первый день в школе (Исследование)', ja: '第2章・初めての学校（探索）', tag: 'adventure' },
   { id: 'game02', label: '', en: 'Chapter 3 — Exploring NERV HQ', ru: 'Глава 3 — Исследование штаба NERV', ja: '第3章・ネルフ本部探索', tag: 'adventure' },
   { id: 'ja001', label: '', en: '2006 SE Bonus — Asuka & Shinji Accidental Date (EN)', ru: '2006 SE Бонус — Случайное свидание Аски и Синдзи (EN)', ja: '特別編・アスカとシンジのお留守番・偶然デート編', tag: 'se' },
   { id: 'ava025b', label: '', en: 'Chapter 4 — Hakone Date Course Choice', ru: 'Глава 4 — Выбор маршрута свидания в Хаконэ', ja: '第4章・箱根デートコース選択', tag: 'choice' },
@@ -426,7 +437,14 @@ export function startServer(port = PORT) {
   const server = http.createServer((req, res) => {
     try {
       const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
-      const p = decodeURIComponent(url.pathname);
+      let p;
+      try {
+        p = decodeURIComponent(url.pathname);
+      } catch {
+        res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end('Bad request');
+        return;
+      }
 
       if (p === '/api/info') {
         return sendJson(res, {
