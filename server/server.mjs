@@ -489,8 +489,37 @@ const CHAPTERS = [
   { id: 'ja003', label: '', en: 'Ending D (2006 SE New Ending) — Mana & Shinji (EN)', ru: 'Концовка D (Нов. финал 2006 SE) — Мана и Синдзи (EN)', ja: '特別編新エンディング・霧島マナとシンジ', tag: 'se' },
 ];
 
+/**
+ * Each story script's place in the story: the scripts `load` one another from the prologue on, one after
+ * another up to the climax, whose endings share the place after it. The chapter list uses it to know which
+ * chapters a player has reached. Scripts off that path (title, album, tests) have none.
+ */
+function storyOrder(store) {
+  const stemOf = (s) => String(s || '').trim().replace(/\.[^.]+$/, '').toLowerCase();
+  const loads = new Map();
+  for (const [stem, s] of store.scripts) {
+    const outs = new Set();
+    for (const x of s.instructions || []) if (x.op === 'load' && x.target) outs.add(stemOf(x.target));
+    outs.delete('starmenu');
+    loads.set(stemOf(stem), [...outs]);
+  }
+  const order = {};
+  let level = ['ava011'];
+  for (let n = 0; level.length; n++) {
+    const next = [];
+    for (const stem of level) {
+      if (stem in order) continue;
+      order[stem] = n;
+      next.push(...(loads.get(stem) || []));
+    }
+    level = next;
+  }
+  return order;
+}
+
 export function startServer(port = PORT) {
   const store = createAssetStore();
+  const order = storyOrder(store);
   const ruIdList = Array.from(store.ruTextBmp.map.keys());
 
   const server = http.createServer((req, res) => {
@@ -513,6 +542,7 @@ export function startServer(port = PORT) {
           albumCount: store.albumCgs.length,
           hasOpeningMovie: fs.existsSync(path.join(PUBLIC_DIR, 'movie', 'opening.mp4')),
           chapters: CHAPTERS,
+          storyOrder: order,
         });
       }
 

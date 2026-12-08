@@ -19,6 +19,7 @@ const STORAGE_SAVES = 'gos_se_web_saves_v1';   // { [slot 1..99]: { savedAt, vmS
 const STORAGE_QUICK = 'gos_se_web_quick_v1';   // the port's quick save
 const STORAGE_ALBUM_NAMES = 'gos_se_web_album_v1'; // what earlier versions kept: picture names
 const STORAGE_ALBUM = 'gos_se_web_album_v2';   // places in the album's list, as the original's ini keeps them
+const STORAGE_REACHED = 'gos_se_web_reached_v1'; // how far the story has been played: { furthest, endings }
 
 // The scripts that are not part of a game in progress.
 const FRONT_SCRIPTS = new Set(['start', 'starmenu', 'system01', 'testalbum2']);
@@ -142,6 +143,72 @@ function saveHeaders() {
   return out;
 }
 
+// ---- How far the story has been played (the chapter list shows only what has been reached) ----
+// The story scripts follow one another up to the climax, which branches to the endings (the server's
+// storyOrder). A chapter before the branch counts as reached once the story has been at or past it; an
+// ending only once it has been played.
+function storyPlace(stem) {
+  const order = state.info?.storyOrder || {};
+  const key = String(stem || '').trim().replace(/\.[^.]+$/, '').toLowerCase();
+  return Object.prototype.hasOwnProperty.call(order, key) ? { key, n: order[key] } : null;
+}
+
+function branchPlace() {
+  return storyPlace('ava039b')?.n ?? Infinity;
+}
+
+function loadReached() {
+  state.reached = { furthest: -1, endings: new Set() };
+  try {
+    const r = JSON.parse(localStorage.getItem(STORAGE_REACHED) || 'null');
+    if (r && Number.isFinite(r.furthest)) state.reached.furthest = r.furthest;
+    if (r && Array.isArray(r.endings)) for (const e of r.endings) state.reached.endings.add(String(e));
+  } catch { /* ignore */ }
+}
+
+function persistReached() {
+  localStorage.setItem(STORAGE_REACHED, JSON.stringify({ furthest: state.reached.furthest, endings: [...state.reached.endings].sort() }));
+}
+
+/** The story has reached script `stem`. Returns true when that is further than before. */
+function noteReached(stem, persist = true) {
+  const at = storyPlace(stem);
+  if (!at || !state.reached) return false;
+  const branch = branchPlace();
+  let changed = false;
+  if (at.n > branch && !state.reached.endings.has(at.key)) {
+    state.reached.endings.add(at.key);
+    changed = true;
+  }
+  const n = Math.min(at.n, branch);
+  if (n > state.reached.furthest) {
+    state.reached.furthest = n;
+    changed = true;
+  }
+  if (changed && persist) persistReached();
+  return changed;
+}
+
+/** Saves made before the chapter list kept track count too: the story has been where they were made. */
+function noteReachedFromSaves() {
+  let changed = false;
+  const recs = [...Object.values(loadSaves()), loadQuick()];
+  for (const rec of recs) {
+    const v = rec?.vmState;
+    if (!v) continue;
+    changed = noteReached(v.scriptStem, false) || changed;
+    if (v.savePoint?.stem) changed = noteReached(v.savePoint.stem, false) || changed;
+  }
+  if (changed) persistReached();
+}
+
+function chapterReached(ch) {
+  const at = storyPlace(ch.id);
+  if (!at) return true;
+  if (at.n > branchPlace()) return state.reached.endings.has(at.key);
+  return at.n <= state.reached.furthest;
+}
+
 // ---- The album's record ----
 function persistAlbum() {
   localStorage.setItem(STORAGE_ALBUM, JSON.stringify([...state.seen].sort((a, b) => a - b)));
@@ -188,7 +255,7 @@ const EXTRA_UI_LABELS = {
     on: 'On', off: 'Off', exportFile: 'Export Save File', importFile: 'Import Save File',
     exported: 'Save file written', imported: 'Save file read', badFile: 'Not a save file',
     quickSaved: 'Quick save made', albumUnlocked: 'All CGs unlocked', pauseHint: 'Right click / Esc: back',
-    startNew: 'New Game', startContinue: 'Continue',
+    startNew: 'New Game', startContinue: 'Continue', notRead: 'Not yet read',
     launch: 'Click to start', ended: 'The game has been closed. Reload the page to start it again.',
   },
   ru: {
@@ -197,7 +264,7 @@ const EXTRA_UI_LABELS = {
     on: 'Вкл', off: 'Выкл', exportFile: 'Экспорт сохранений', importFile: 'Импорт сохранений',
     exported: 'Файл сохранений записан', imported: 'Файл сохранений прочитан', badFile: 'Это не файл сохранений',
     quickSaved: 'Сохранено', albumUnlocked: 'Все CG открыты', pauseHint: 'ПКМ / Esc: назад',
-    startNew: 'Новая игра', startContinue: 'Продолжить',
+    startNew: 'Новая игра', startContinue: 'Продолжить', notRead: 'Ещё не прочитано',
     launch: 'Нажмите, чтобы начать', ended: 'Игра закрыта. Обновите страницу, чтобы запустить её снова.',
   },
   ja: {
@@ -206,7 +273,7 @@ const EXTRA_UI_LABELS = {
     on: 'ON', off: 'OFF', exportFile: 'セーブデータ書き出し', importFile: 'セーブデータ読み込み',
     exported: '書き出しました', imported: '読み込みました', badFile: 'セーブデータではありません',
     quickSaved: 'セーブしました', albumUnlocked: 'CGをすべて開放しました', pauseHint: '右クリック / Esc：戻る',
-    startNew: 'はじめから', startContinue: 'つづきから',
+    startNew: 'はじめから', startContinue: 'つづきから', notRead: '未読',
     launch: 'クリックで開始', ended: 'ゲームを終了しました。再開するにはページを再読み込みしてください。',
   },
 };
@@ -387,6 +454,7 @@ const vm = new ScriptVM({
     onWaiting() {},
     onScript(stem) {
       state.script = stem;
+      noteReached(stem);
       stage.pause.refresh();
     },
     // Start on the title menu (the port's own): New Game or Continue, which loads the quick save. With no
@@ -563,7 +631,7 @@ function setVolume(key, v) {
 
 // Save files out and in, as one JSON file
 function exportSaves() {
-  const blob = new Blob([JSON.stringify({ saves: loadSaves(), quick: loadQuick(), album: [...state.seen] }, null, 2)], { type: 'application/json' });
+  const blob = new Blob([JSON.stringify({ saves: loadSaves(), quick: loadQuick(), album: [...state.seen], reached: { furthest: state.reached.furthest, endings: [...state.reached.endings] } }, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = 'gos-se-web-saves.json';
@@ -584,6 +652,12 @@ async function importSaves(file) {
       for (const i of parsed.album) if (Number.isInteger(i) && i >= 0 && i < ALBUM_NAMES.length) state.seen.add(i);
       persistAlbum();
     }
+    if (parsed.reached && typeof parsed.reached === 'object') {
+      if (Number.isFinite(parsed.reached.furthest)) state.reached.furthest = Math.max(state.reached.furthest, parsed.reached.furthest);
+      if (Array.isArray(parsed.reached.endings)) for (const e of parsed.reached.endings) if (storyPlace(e)) state.reached.endings.add(storyPlace(e).key);
+    }
+    noteReachedFromSaves();
+    persistReached();
     stage.savePanelHeaders(saveHeaders());
     stage.pause.note(t('imported'));
   } catch {
@@ -634,11 +708,17 @@ const pauseModel = {
       }));
     }
     if (page === 'chapters') {
-      return (state.info?.chapters || []).map((ch) => ({
-        label: ch[state.lang] || ch.en,
-        tag: CHAPTER_TAGS[ch.tag] || String(ch.tag || '').toUpperCase(),
-        act: () => jumpToChapter(ch),
-      }));
+      return (state.info?.chapters || []).map((ch) => {
+        if (!chapterReached(ch)) return { label: t('notRead'), disabled: true };
+        // "(EN)": the chapter has no Russian lines, which only matters to a Russian reader
+        let label = ch[state.lang] || ch.en;
+        if (state.lang !== 'ru') label = label.replace(/\s*\(EN\)\s*$/, '');
+        return {
+          label,
+          tag: CHAPTER_TAGS[ch.tag] || String(ch.tag || '').toUpperCase(),
+          act: () => jumpToChapter(ch),
+        };
+      });
     }
     if (page === 'settings') {
       const gauge = (key, label) => ({ label: upper(t(label)), gauge: state.volumes[key], set: (v) => setVolume(key, v) });
@@ -786,6 +866,8 @@ async function init() {
   const [infoRes, trRes] = await Promise.all([fetch('/api/info'), fetch('/api/translations')]);
   state.info = await infoRes.json();
   state.translations = await trRes.json();
+  loadReached();
+  noteReachedFromSaves();
 
   bindEvents();
   applyLanguage(state.lang);
