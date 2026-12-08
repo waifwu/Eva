@@ -29,6 +29,13 @@ const DEFAULT_SE_DIR = fs.existsSync(path.join(LOCAL_GAME_DATA, 'text.idx'))
   ? LOCAL_GAME_DATA
   : path.join(os.homedir(), 'Downloads', 'Neon Genesis Evangelion Girlfriend of Steel Special Edition');
 const SE_DIR = process.env.GOS_SE_DIR || DEFAULT_SE_DIR;
+const LINE_BITMAP_H = 44; // height of one line of this game's own text pictures
+// Lines the 1997 Russian patch carries but never translated: their pictures still hold the Japanese text.
+// Russian mode shows the English line for them, as it does for the scenes the patch does not have at all.
+const RU_LEFT_IN_JAPANESE = new Set([
+  'a223059', 'a28043', 'a28209', 'a390102', 'g06012', 'g06015', 'g07005', 'g07007', 'g11039', 'g19b017',
+  'g19c009',
+]);
 const PORT = Number.parseInt(process.env.PORT || '5173', 10);
 
 class LruCache {
@@ -291,7 +298,7 @@ export function createAssetStore(seDir = SE_DIR, ruDir = RU_DIR) {
    */
   function getSubtitlePng(lang, id) {
     const key = id.replace(/\.[^.]+$/, '').toLowerCase();
-    const hasRu = ruTextBmp.map.has(key);
+    const hasRu = ruTextBmp.map.has(key) && !RU_LEFT_IN_JAPANESE.has(key);
     const effectiveLang = (lang === 'ru' && hasRu) ? 'ru' : 'en';
     const source = (lang === 'ru' && !hasRu) ? 'en-fallback' : effectiveLang;
     const cacheKey = `sub:${effectiveLang}:${key}`;
@@ -310,9 +317,19 @@ export function createAssetStore(seDir = SE_DIR, ruDir = RU_DIR) {
       decoded = decodeEntry(entry);
     }
 
-    const rgba = makeSubtitleRgba(decoded.width, decoded.height, decoded.rgba);
-    const png = encodePng(decoded.width, decoded.height, rgba, 4);
-    const result = { png, width: decoded.width, height: decoded.height };
+    let rgba = makeSubtitleRgba(decoded.width, decoded.height, decoded.rgba);
+    let height = decoded.height;
+    // The 1997 pictures are 28 px high (a few 24 to 36), this game's own 44. The game places a line, and the
+    // faces above it, by the height of its picture, so a Russian line is given the same 44 px, its text in
+    // the middle; otherwise Russian sits lower than English and the faces drop with it.
+    if (effectiveLang === 'ru' && height < LINE_BITMAP_H) {
+      const padded = Buffer.alloc(decoded.width * LINE_BITMAP_H * 4);
+      rgba.copy(padded, Math.floor((LINE_BITMAP_H - height) / 2) * decoded.width * 4);
+      rgba = padded;
+      height = LINE_BITMAP_H;
+    }
+    const png = encodePng(decoded.width, height, rgba, 4);
+    const result = { png, width: decoded.width, height };
     pngCache.set(cacheKey, result);
     return { ...result, source };
   }

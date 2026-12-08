@@ -69,6 +69,12 @@ const stage = new StageRenderer(canvas);
 
 const inGame = () => state.started && !state.ended && !FRONT_SCRIPTS.has(state.script);
 
+// A line's picture. They are cached for a day, so the number goes up when the server starts making them
+// differently (2: the grey-strip Russian pictures decode, Russian lines are 44 px high like the game's own;
+// 3: the lines the Russian patch left in Japanese come in English).
+const SUB_PICTURES = 3;
+const subtitleUrl = (id) => `/api/sub/${state.lang}/${encodeURIComponent(id)}?v=${SUB_PICTURES}`;
+
 // ---- Persistence Helpers ----
 function loadSettings() {
   try {
@@ -229,7 +235,7 @@ function renderCurrentDialogue() {
   }
   // In Russian mode the server falls back to the 2006 English bitmap for scenes the 1997 patch lacks.
   const secondary = state.showJpSub && dlg.jp ? dlg.jp : '';
-  stage.showSubtitleBitmap(`/api/sub/${state.lang}/${encodeURIComponent(dlg.id)}`, secondary);
+  stage.showSubtitleBitmap(subtitleUrl(dlg.id), secondary);
 }
 
 // ---- Choice window & Adventure Command UI ----
@@ -598,7 +604,7 @@ function openBacklogDialog() {
       } else {
         const im = document.createElement('img');
         im.loading = 'lazy';
-        im.src = `/api/sub/${state.lang}/${encodeURIComponent(item.id)}`;
+        im.src = subtitleUrl(item.id);
         im.alt = item.jp || item.id;
         row.appendChild(im);
         if (state.showJpSub && item.jp) {

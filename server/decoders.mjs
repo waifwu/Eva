@@ -292,8 +292,10 @@ export function decodeBp3(buf) {
 /**
  * Decode BP2 strip RLE used by both 1997 RU TEXTBMP.DAT (.BP2) and DFS0/DFS1 Frame 0.
  * Writes bottom-up BGR (or indexed 8bpp) into `dst` (stride = (w * bpp + 3) & ~3).
+ * `srcBpp` is the size of a pixel in the strips when it is not `bpp`: 1 for a 24-bit picture whose strips
+ * hold one grey byte per pixel. The rows left over after the last strip are always stored as they are.
  */
-function decodeBp2Strips(buf, startPos, w, h, bpp) {
+function decodeBp2Strips(buf, startPos, w, h, bpp, srcBpp = bpp) {
   const stride = (w * bpp + 3) & ~3;
   const numStrips = Math.floor(h / 8);
   const remRows = h % 8;
@@ -314,9 +316,9 @@ function decodeBp2Strips(buf, startPos, w, h, bpp) {
       if (code & 0x8000) {
         const count = code & 0x7fff;
         const p0 = buf[pos];
-        const p1 = bpp >= 2 ? buf[pos + 1] : 0;
-        const p2 = bpp >= 3 ? buf[pos + 2] : 0;
-        pos += bpp;
+        const p1 = srcBpp >= 2 ? buf[pos + 1] : srcBpp === bpp ? 0 : p0;
+        const p2 = srcBpp >= 3 ? buf[pos + 2] : srcBpp === bpp ? 0 : p0;
+        pos += srcBpp;
         for (let k = 0; k < count; k++) {
           if (pIdx < maxPixels) {
             const x = pIdx >> 3;
@@ -335,9 +337,12 @@ function decodeBp2Strips(buf, startPos, w, h, bpp) {
             const ly = pIdx & 7;
             const o = (yBase + ly) * stride + x * bpp;
             out[o] = buf[pos];
-            if (bpp === 3) { out[o + 1] = buf[pos + 1]; out[o + 2] = buf[pos + 2]; }
+            if (bpp === 3) {
+              out[o + 1] = srcBpp === 3 ? buf[pos + 1] : buf[pos];
+              out[o + 2] = srcBpp === 3 ? buf[pos + 2] : buf[pos];
+            }
           }
-          pos += bpp;
+          pos += srcBpp;
           pIdx++;
         }
       }
@@ -370,7 +375,8 @@ export function decodeBp2(buf) {
   const palOff = 24 + 54;
   const dataOff = palOff + palSz;
 
-  const { raw, stride } = decodeBp2Strips(buf, dataOff, w, h, bpp);
+  // Version 3 is a 24-bit picture like version 2, but its strips keep one grey byte per pixel.
+  const { raw, stride } = decodeBp2Strips(buf, dataOff, w, h, bpp, ver === 3 ? 1 : bpp);
   const rgba = Buffer.allocUnsafe(w * h * 4);
 
   for (let y = 0; y < h; y++) {

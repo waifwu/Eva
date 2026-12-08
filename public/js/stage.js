@@ -1097,7 +1097,17 @@ export class StageRenderer extends StageCore {
 
 // The original asks Windows for the font its settings file names (`FONTNAME=System` as installed) in a
 // Japanese TrueType face; published screenshots show a gothic face.
-const MENU_FONT = '28px "MS Gothic", "Osaka-Mono", "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif';
+const MENU_FONT = '28px "GosMenuCyrillic", "MS Gothic", "Osaka-Mono", "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif';
+// Russian is this port's own addition. A Japanese face draws Cyrillic letters as full-width characters, which
+// sets a Russian choice far apart, so those letters alone come from an ordinary sans-serif face.
+if (typeof FontFace !== 'undefined' && typeof document !== 'undefined' && document.fonts) {
+  const cyrillic = new FontFace(
+    'GosMenuCyrillic',
+    'local("Helvetica Neue"), local("Arial"), local("Tahoma"), local("DejaVu Sans"), local("Liberation Sans")',
+    { unicodeRange: 'U+0400-052F' },
+  );
+  cyrillic.load().then((face) => document.fonts.add(face)).catch(() => {});
+}
 const JP_FONT = '"MS Gothic", "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif';
 // The three face sets of the FACE_TEXTURE_SIZE setting: 160 x 180, 228 x 256, 455 x 512.
 const FACE_SETS = ['face', 'face512', 'face1024'];
