@@ -188,6 +188,7 @@ const EXTRA_UI_LABELS = {
     on: 'On', off: 'Off', exportFile: 'Export Save File', importFile: 'Import Save File',
     exported: 'Save file written', imported: 'Save file read', badFile: 'Not a save file',
     quickSaved: 'Quick save made', albumUnlocked: 'All CGs unlocked', pauseHint: 'Right click / Esc: back',
+    startNew: 'New Game', startContinue: 'Continue',
     launch: 'Click to start', ended: 'The game has been closed. Reload the page to start it again.',
   },
   ru: {
@@ -196,6 +197,7 @@ const EXTRA_UI_LABELS = {
     on: 'Вкл', off: 'Выкл', exportFile: 'Экспорт сохранений', importFile: 'Импорт сохранений',
     exported: 'Файл сохранений записан', imported: 'Файл сохранений прочитан', badFile: 'Это не файл сохранений',
     quickSaved: 'Сохранено', albumUnlocked: 'Все CG открыты', pauseHint: 'ПКМ / Esc: назад',
+    startNew: 'Новая игра', startContinue: 'Продолжить',
     launch: 'Нажмите, чтобы начать', ended: 'Игра закрыта. Обновите страницу, чтобы запустить её снова.',
   },
   ja: {
@@ -204,6 +206,7 @@ const EXTRA_UI_LABELS = {
     on: 'ON', off: 'OFF', exportFile: 'セーブデータ書き出し', importFile: 'セーブデータ読み込み',
     exported: '書き出しました', imported: '読み込みました', badFile: 'セーブデータではありません',
     quickSaved: 'セーブしました', albumUnlocked: 'CGをすべて開放しました', pauseHint: '右クリック / Esc：戻る',
+    startNew: 'はじめから', startContinue: 'つづきから',
     launch: 'クリックで開始', ended: 'ゲームを終了しました。再開するにはページを再読み込みしてください。',
   },
 };
@@ -385,6 +388,16 @@ const vm = new ScriptVM({
     onScript(stem) {
       state.script = stem;
       stage.pause.refresh();
+    },
+    // Start on the title menu (the port's own): New Game or Continue, which loads the quick save. With no
+    // quick save there is nothing to ask and the game starts. Resolves to 0, 1, or -1 for a right click.
+    onStartChoice() {
+      if (!loadQuick()?.vmState) return null;
+      const ticket = ++choiceTicket;
+      return stage.openMenu([t('startNew'), t('startContinue')], { cancel: true }).then((idx) => (ticket === choiceTicket ? idx : -1));
+    },
+    onContinue() {
+      quickLoad();
     },
     // "Exit Game" of the title menu and of RESET: the program ends
     onExit() {

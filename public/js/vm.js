@@ -823,8 +823,18 @@ export class ScriptVM {
           // the row of boxes of the title and settings screens; the list ends at the first empty label
           const blank = ins.options.findIndex((label) => !String(label ?? '').length);
           const labels = (blank >= 0 ? ins.options.slice(0, blank) : ins.options).slice(0, 40).map(String);
-          const r = await this._select02(labels, { cancel: ins.op === 'select02can' });
+          let r = await this._select02(labels, { cancel: ins.op === 'select02can' });
           if (token !== this.runToken) return;
+          if (r === 1 && this._isTitleStart() && this.cb.onStartChoice) {
+            // the port's own: Start asks New Game or Continue (the quick save) when there is a quick save
+            const pick = await this.cb.onStartChoice();
+            if (token !== this.runToken) return;
+            if (pick === 1) {
+              if (this.cb.onContinue) this.cb.onContinue(); // loads the quick save, which ends this run
+              return;
+            }
+            if (pick !== null && pick !== undefined && pick !== 0) r = 0; // right click: back to the row
+          }
           this.vars['select02.number'] = r;
           continue;
         }
@@ -852,6 +862,14 @@ export class ScriptVM {
         console.error(`[VM] Error at ${this.script?.stem}:${ins.lineNo}`, ins, err);
       }
     }
+  }
+
+  /** The title menu's row, whose first box starts a new game (starmenu: `if select02.number==1` then the goto). */
+  _isTitleStart() {
+    const stem = String(this.script?.stem || '').replace(/\.[^.]+$/, '').toLowerCase();
+    if (stem !== 'starmenu') return false;
+    const next = this.script.instructions[this.pc + 1];
+    return next?.op === 'goto' && next.target === '通常のゲームを始める';
   }
 
   /** Opens the select02 row and waits for its answer: the item's number from 1, or 999 for a cancel. */

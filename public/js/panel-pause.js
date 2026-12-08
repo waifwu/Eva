@@ -31,7 +31,7 @@ const L = {
   screen: { x: 54, y: 88, w: 572, h: 457 },
   head: { x: 72, y: 101, h: 26, titleX: 126, base: 123, ruleY: 134 },
   list: { x: 74, y: 146, w: 532, rowH: 38, pitch: 43, rows: 8 },
-  log: { pitch: 49, rows: 7 },
+  log: { pitch: 56, rows: 6 },
   foot: { ruleY: 499, base: 523 },
   scroll: { w: 20, gap: 8 },
   gauge: { x: 250, w: 200, segs: 20, h: 16 },
@@ -52,6 +52,38 @@ const L = {
 
 // The choice window's bar (select1): a 59-px band in pieces, as stage.js cuts it.
 const BAR = { h: 59, rows: [59, 118], left: [0, 64], mid: [64, 249], tile: [241, 8], right: [313, 64], lineFrom: 33, lineW: 310, centre: 28 };
+
+// A line's picture in the log: its lettering starts this far into the row and is drawn at this scale, the
+// same for a line of one row of lettering and of two (which is no longer shrunk to the height of one).
+const LOG_PIC = { top: 18, scale: 0.65 };
+
+/** The part of a line's picture that has lettering (or its shadow) on it. */
+function inkBox(img) {
+  const w = img.width;
+  const h = img.height;
+  const all = { img, sx: 0, sy: 0, sw: w, sh: h };
+  try {
+    const c = makeCanvas(w, h);
+    const g = c.getContext('2d', { willReadFrequently: true });
+    g.drawImage(img, 0, 0);
+    const a = g.getImageData(0, 0, w, h).data;
+    let x0 = w, y0 = h, x1 = -1, y1 = -1;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        if (a[(y * w + x) * 4 + 3] > 8) {
+          if (x < x0) x0 = x;
+          if (x > x1) x1 = x;
+          if (y < y0) y0 = y;
+          if (y > y1) y1 = y;
+        }
+      }
+    }
+    if (x1 < 0) return all;
+    return { img, sx: x0, sy: y0, sw: x1 - x0 + 1, sh: y1 - y0 + 1 };
+  } catch {
+    return all;
+  }
+}
 
 function makeCanvas(w, h) {
   const c = document.createElement('canvas');
@@ -514,10 +546,15 @@ export class PausePanel {
       let x = r.x + 10 + this._text(ctx, row.label, r.x + 10, r.y + 14, { size: 14, color: ORANGE, maxW: 170 });
       if (row.small) this._text(ctx, row.small, x + 12, r.y + 14, { size: 12, color: GREY, weight: 400, squeeze: 1, maxW: r.w - (x + 22 - r.x) });
       if (row.url) {
-        const img = this._line(row.url);
-        if (img) {
-          const s = Math.min(26 / img.height, (r.w - 14) / img.width);
-          ctx.drawImage(img, r.x + 8, r.y + 17, img.width * s, img.height * s);
+        // every line at one size: the picture is cut to its lettering, so a line of two rows takes the
+        // row's whole height instead of being shrunk to the height of a line of one
+        const pic = this._line(row.url);
+        if (pic) {
+          const top = r.y + LOG_PIC.top;
+          const room = r.h + 2 - LOG_PIC.top;
+          const s = Math.min(LOG_PIC.scale, room / pic.sh, (r.w - 14) / pic.sw);
+          const h = pic.sh * s;
+          ctx.drawImage(pic.img, pic.sx, pic.sy, pic.sw, pic.sh, r.x + 10, top + Math.max(0, (room - h) / 2), pic.sw * s, h);
         }
       } else if (row.text) {
         this._text(ctx, row.text, r.x + 10, r.y + 37, { size: 18, weight: 400, squeeze: 1, maxW: r.w - 16 });
@@ -603,12 +640,14 @@ export class PausePanel {
     for (let y = t.y + 6; y < t.y + t.h - 5; y += 4) ctx.fillRect(t.x + 5, y, t.w - 10, 1);
   }
 
-  /** The picture of a line of the log, asked for when first shown. */
+  /** The picture of a line of the log, asked for when first shown, with the box its lettering fills. */
   _line(url) {
     const have = this._lines.get(url);
     if (have !== undefined) return have;
     this._lines.set(url, null);
-    Promise.resolve(this.host.loadLine(url)).then((img) => { if (this._lines.has(url)) this._lines.set(url, img || null); }).catch(() => {});
+    Promise.resolve(this.host.loadLine(url)).then((img) => {
+      if (this._lines.has(url)) this._lines.set(url, img ? inkBox(img) : null);
+    }).catch(() => {});
     return null;
   }
 
