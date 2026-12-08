@@ -117,7 +117,6 @@ class Channel {
     this.fadeTimer = null;
     this.blocked = false;      // the browser refused to start playback before a user gesture
     this.pausedByMenu = false;
-    this.heldByClick = false;  // the port's Click pacing holds the voice until the click
     this.gen = 0;         // goes up with every play and stop; what an older one started is dropped
     this.starting = false; // asked to play, the browser has not been told yet
     this.mix = undefined;  // GainNode the channel's sounds feed, holding its level; null without Web Audio
@@ -240,7 +239,6 @@ class Channel {
     this.loop = !!loop;
     this.blocked = false;
     this.pausedByMenu = false;
-    this.heldByClick = false;
     this.starting = true;
     const url = urlOf(key, arc);
     return new Promise((resolve) => {
@@ -330,7 +328,6 @@ class Channel {
     this.track = null;
     this.blocked = false;
     this.pausedByMenu = false;
-    this.heldByClick = false;
     this.starting = false;
     this.whenQuiet(() => {
       this.clear();
@@ -372,7 +369,7 @@ class Channel {
       return;
     }
     this.fadeTimer = setInterval(() => {
-      if (this.pausedByMenu || this.heldByClick) return;
+      if (this.pausedByMenu) return;
       this.level = Math.max(0, this.level - FADE_OUT_STEP);
       this.apply(SEGMENT_MS / 1000);
       if (this.level <= 0) this.stop(); // the channel stops itself once silent
@@ -385,37 +382,8 @@ class Channel {
     if (this.starting || this.buffered) return true;
     if (this.el.error) return false;
     if (this.el.ended) return false;
-    if (this.el.paused) return this.pausedByMenu || this.heldByClick || this.blocked;
+    if (this.el.paused) return this.pausedByMenu || this.blocked;
     return true;
-  }
-
-  /**
-   * The port's Click pacing: holds a one-shot track while the script waits for a click, and lets it go
-   * again. A pause menu opened meanwhile keeps it held when it closes.
-   */
-  hold(on) {
-    if (on) {
-      if (!this.track || this.loop || this.heldByClick) return;
-      this.flush();
-      if (!this.pausedByMenu && (this.el.paused || this.el.ended)) return;
-      this.heldByClick = true;
-      if (this.pausedByMenu) return;
-      // the script's clock stopped now; the track goes on for the few ms its gate takes to close, so it is
-      // put back to here, or every held line would leave the voice that much ahead of the text
-      const at = this.el.currentTime;
-      const gen = this.gen;
-      this.whenQuiet(() => {
-        this.el.pause();
-        if (gen === this.gen && this.heldByClick) {
-          try { this.el.currentTime = at; } catch { /* not seekable */ }
-        }
-      });
-    } else if (this.heldByClick) {
-      this.heldByClick = false;
-      this.flush();
-      if (!this.track || this.pausedByMenu) return;
-      this.el.play().then(() => this.open(GATE_S), () => {});
-    }
   }
 
   /** Moves a one-shot track `seconds` further on (Click pacing: a click before the line has run out). */
@@ -451,7 +419,7 @@ class Channel {
     } else if (this.pausedByMenu) {
       this.pausedByMenu = false;
       this.flush();
-      if (!this.track || this.heldByClick) return;
+      if (!this.track) return;
       // picked up mid-wave, so the gate opens over a few milliseconds
       if (this.buffered) {
         this.open(GATE_S);
@@ -581,19 +549,9 @@ export class AudioEngine {
 
   // ---- used by the port's own UI ----
 
-  /** Click pacing: holds the voice while a line waits for the click (false lets it go on). */
-  holdVoice(on) {
-    this.voice.hold(on);
-  }
-
   /** Click pacing: a click before the line ran out moves the voice on by the same time as the stopwatch. */
   skipVoice(seconds) {
     this.voice.skip(seconds);
-  }
-
-  /** The run ended during a held line: the hold is forgotten and the voice stays silent. */
-  dropVoiceHold() {
-    this.voice.heldByClick = false;
   }
 
   playBgm(name, loop = true, continueIfSame = false) {

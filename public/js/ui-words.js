@@ -33,12 +33,12 @@ export function menuLabel(label, lang) {
 const PANEL = {
   en: {
     pausePlate: 'PAUSE PANEL', pauseTab: 'PAUSE', suspended: 'GAME SUSPENDED', edition: 'IRON MAIDEN  SPECIAL EDITION',
-    lamps: ['AUTO', 'SKIP', 'Q.SAVE', 'Q.LOAD'], keys: ['AUTO', 'SKIP', 'SAVE', 'LOAD'],
+    lamps: ['SKIP', 'Q.SAVE', 'Q.LOAD'], keys: ['SKIP', 'SAVE', 'LOAD'],
     animation: 'Animation',
   },
   ru: {
     pausePlate: 'ПАУЗА', pauseTab: 'ПАУЗА', suspended: 'ИГРА ПРИОСТАНОВЛЕНА', edition: 'СТАЛЬНАЯ ПОДРУЖКА  ОСОБОЕ ИЗДАНИЕ',
-    lamps: ['АВТО', 'ПРОПУСК', 'Б.СОХР.', 'Б.ЗАГР.'], keys: ['АВТО', 'ПРОП.', 'СОХР.', 'ЗАГР.'],
+    lamps: ['ПРОПУСК', 'Б.СОХР.', 'Б.ЗАГР.'], keys: ['ПРОП.', 'СОХР.', 'ЗАГР.'],
     animation: 'Анимация',
   },
 };

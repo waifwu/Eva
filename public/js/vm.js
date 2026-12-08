@@ -205,7 +205,6 @@ export class ScriptVM {
 
     // Timing & modes
     this.timingMode = 'sync'; // 'sync' | 'click'
-    this.autoMode = false;
     this.skipMode = false;
     this.paused = false;
     this._pauseStartedMs = 0;
@@ -213,7 +212,6 @@ export class ScriptVM {
     // %timer.start moves it.
     this.timerStartMs = this.clock.now();
     this.timerRunning = false;
-    this._clickHeldAt = null; // Click pacing: the stopwatch reading held while a line waits for the click
     this._gapClean = false;   // Click pacing: a click ended the last line, and only faces have run since
     this.timerBase = 0;  // target of the last .start / .wait / .delta, in ticks (0x5c2044)
     this.loopCut = null;  // tick at which an armed %timer.loopcut.wait ends the running loop (0x5c2050)
@@ -347,11 +345,6 @@ export class ScriptVM {
     this.paused = false;
     this._pauseStartedMs = 0; // the pause ends with the run; left set, it would hold the next script's stopwatch
     this._gapClean = false;
-    if (this._clickHeldAt !== null) {
-      this._clickHeldAt = null; // so is a Click pacing hold
-      this.audio.dropVoiceHold?.();
-    }
-    this.autoMode = false;
     this.skipMode = false;
     this.onKeyJumpTarget = null;
     this._clearWaiters();
@@ -500,39 +493,14 @@ export class ScriptVM {
     }
   }
 
-  _waitClick(token) {
-    this._blocks();
-    if (this.skipMode) return this._sleep(45, token);
-    this.cb.onWaiting(true);
-    return new Promise((resolve) => {
-      let autoTimer = null;
-      const done = (reason) => {
-        if (autoTimer) this.clock.clearTimeout(autoTimer);
-        this.cb.onWaiting(false);
-        resolve(reason);
-      };
-      this._advanceResolve = done;
-      if (this.autoMode) {
-        autoTimer = this.clock.setTimeout(() => {
-          if (this._advanceResolve === done) {
-            this._advanceResolve = null;
-            done('auto');
-          }
-        }, 2400);
-      }
-    });
-  }
-
   /** Ticks on the stopwatch (10 ms each); frozen while the pause menu is open. */
   _stopwatchTicks() {
-    if (this._clickHeldAt !== null) return this._clickHeldAt;
     const now = this.clock.now();
     const held = this._pauseStartedMs > 0 ? now - this._pauseStartedMs : 0;
     return (now - this.timerStartMs - held) / TICK_MS;
   }
 
   _setStopwatch(ticks) {
-    if (this._clickHeldAt !== null) this._clickHeldAt = ticks;
     const now = this.clock.now();
     const held = this._pauseStartedMs > 0 ? now - this._pauseStartedMs : 0;
     this.timerStartMs = now - held - ticks * TICK_MS;
@@ -637,7 +605,7 @@ export class ScriptVM {
     });
   }
 
-  /** Click pacing: moves the stopwatch on to `targetTicks`, and the scene's voice by as much. */
+  /** Click pacing and Skip: moves the stopwatch on to `targetTicks`, and the scene's voice by as much. */
   _jumpClock(targetTicks) {
     const ahead = targetTicks - this._stopwatchTicks();
     if (ahead <= 0) return;
@@ -660,31 +628,26 @@ export class ScriptVM {
   /** Blocks until the stopwatch reaches `targetTicks` (%timer.wait / %timer.delta). */
   async _waitUntilTimer(targetTicks, token, hadRecentDialogue) {
     if (!this.timerRunning) return; // no %timer.start yet: the original returns at once (0x456935)
+    // Skip (the panel's key, or Ctrl held) moves the voice on with the stopwatch, so that the two are still
+    // in step when it is switched off in the middle of a scene
     if (this.skipMode) {
       await this._sleep(35, token);
-      if (token === this.runToken && this._stopwatchTicks() < targetTicks) this._setStopwatch(targetTicks);
+      if (token === this.runToken) this._jumpClock(targetTicks);
       return;
     }
+    // Skip switched on while the line plays ends the wait at once
+    const due = () => this.skipMode || this._stopwatchTicks() >= targetTicks;
 
-    // The port's optional click-to-advance mode. A scene's voice is one recording the lines are timed against,
-    // so the line runs to its time as with Voice Sync, then the stopwatch and the voice hold together until
-    // the click. A click before that time moves both on to it: the rest of the line's voice is skipped.
+    // The port's Click pacing. A scene's voice is one recording the lines are timed against (its street noise
+    // and footsteps are in it too), so the line runs to its time as with Voice Sync and the scene plays on by
+    // itself. A click before that time moves the stopwatch and the voice on to it together: the rest of the
+    // line's voice is skipped.
     if (this.timingMode === 'click' && hadRecentDialogue) {
-      const reason = await this._waitFor(() => this._stopwatchTicks() >= targetTicks, token, true);
+      const reason = await this._waitFor(due, token, true);
       if (token !== this.runToken) return;
-      if (reason === 'time') {
-        this._clickHeldAt = this._stopwatchTicks();
-        this.audio.holdVoice?.(true);
-        const r = await this._waitClick(token);
-        if (token !== this.runToken) return;
-        const held = this._clickHeldAt;
-        this._clickHeldAt = null;
-        this._setStopwatch(held);
-        this.audio.holdVoice?.(false);
-        this._gapClean = r !== 'jump';
-      } else if (reason === 'click') {
+      if (reason === 'click' || this.skipMode) {
         this._jumpClock(targetTicks);
-        this._gapClean = true;
+        this._gapClean = reason === 'click';
       }
       return;
     }
@@ -696,7 +659,8 @@ export class ScriptVM {
       return;
     }
 
-    await this._waitFor(() => this._stopwatchTicks() >= targetTicks, token, false);
+    await this._waitFor(due, token, false);
+    if (token === this.runToken && this.skipMode) this._jumpClock(targetTicks);
   }
 
   async _loop(token) {
@@ -747,21 +711,17 @@ export class ScriptVM {
           this.cb.onDialogue(this.currentDialogue);
           hadRecentDialogue = true;
 
-          if (this.timingMode === 'click') {
-            // The port's optional click-to-advance mode.
-            const nextIns = this.script.instructions[this.pc];
-            const nextIsTimerWait =
-              nextIns?.op === 'cmd' && (nextIns.cmd === '%timer.wait' || nextIns.cmd === '%timer.delta' || nextIns.cmd === '%timer');
-            if (ins.flag === 0 && !nextIsTimerWait) {
-              await this._waitClick(token);
-              hadRecentDialogue = false;
-            }
-          } else {
+          // With Click pacing a line that a %timer wait follows is held by that wait (_waitUntilTimer).
+          const nextIns = this.script.instructions[this.pc];
+          const timed = this.timingMode === 'click' && nextIns?.op === 'cmd' &&
+            (nextIns.cmd === '%timer.wait' || nextIns.cmd === '%timer.delta' || nextIns.cmd === '%timer');
+          if (!timed) {
             // A line holds the script for N x 10 timer periods, N being the number after the closing quote
             // (100 periods when there is none), then the script goes on by itself; a mouse click ends the
             // hold early (0x4273b6, sub_00456c40).
             const periods = ins.flag > 0 ? ins.flag * 10 : 100;
             await this._hold(this.skipMode ? 20 : periods * TIMER_PERIOD_MS, token, true);
+            if (this.timingMode === 'click') hadRecentDialogue = false;
           }
           continue;
         }

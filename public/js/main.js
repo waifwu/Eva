@@ -575,7 +575,7 @@ function toggleFullScreen() {
 // from it. Only these two flags say so.
 let pauseHeld = false;
 let movieHeld = false;
-let kickOnResume = false;   // Auto or Skip was switched on: the line on screen moves on when the game does
+let kickOnResume = false;   // Skip was switched on: the line on screen moves on when the game does
 
 function syncPauseState() {
   vm.setPaused((pauseHeld || movieHeld) && vm.running);
@@ -687,14 +687,14 @@ const pauseModel = {
   },
   empty: (page) => (page === 'log' ? t('noLog') : ''),
 
-  // The four lamp keys. Their lettering is the panel's, in English like SAVE, LOAD and RETURN on the save panel.
+  // The three lamp keys. Their lettering is the panel's, in English like SAVE, LOAD and RETURN on the save panel.
   keys() {
     const game = inGame();
+    const words = panelWords(state.lang).keys;
     return [
-      { text: panelWords(state.lang).keys[0], lit: vm.autoMode, disabled: !game, act: () => { vm.autoMode = !vm.autoMode; if (vm.autoMode) kickOnResume = true; } },
-      { text: panelWords(state.lang).keys[1], lit: vm.skipMode, disabled: !game, act: () => { vm.skipMode = !vm.skipMode; if (vm.skipMode) kickOnResume = true; } },
-      { text: panelWords(state.lang).keys[2], lit: false, disabled: !game || !vm.script, act: quickSave },
-      { text: panelWords(state.lang).keys[3], lit: false, disabled: !loadQuick(), act: () => { dropPause(); quickLoad(); } },
+      { text: words[0], lit: vm.skipMode, disabled: !game, act: () => { vm.skipMode = !vm.skipMode; if (vm.skipMode) kickOnResume = true; } },
+      { text: words[1], lit: false, disabled: !game || !vm.script, act: quickSave },
+      { text: words[2], lit: false, disabled: !loadQuick(), act: () => { dropPause(); quickLoad(); } },
     ];
   },
 
@@ -826,8 +826,21 @@ function bindEvents() {
     e.target.value = '';
   });
 
+  // Ctrl held skips, as long as it is held: Skip goes on, and off again when Ctrl is let go or the window loses
+  // the keyboard. Skip switched on at the panel is left as it is.
+  let ctrlSkip = false;
+  const endCtrlSkip = () => {
+    if (!ctrlSkip) return;
+    ctrlSkip = false;
+    vm.skipMode = false;
+    if (stage.pause.visible) stage.pause.refresh();
+  };
+  window.addEventListener('keyup', (e) => { if (e.key === 'Control') endCtrlSkip(); });
+  window.addEventListener('blur', endCtrlSkip);
+
   // Keys. The original, as installed, takes nothing from the keyboard but Esc (out of full screen), Alt+Enter
-  // and Alt+F4. Esc for the pause panel, Space / Enter for a click and L for the language are this port's.
+  // and Alt+F4. Esc for the pause panel, Space / Enter for a click, Ctrl to skip and L for the language are
+  // this port's.
   window.addEventListener('keydown', (e) => {
     if (e.altKey && e.key === 'Enter') {
       e.preventDefault();
@@ -841,7 +854,12 @@ function bindEvents() {
       else if (!stage.escapeKey(!inGame())) openPause();
       return;
     }
-    if (e.code === 'Space' || e.code === 'Enter') {
+    if (e.key === 'Control') {
+      if (e.repeat || vm.skipMode || !inGame() || stage.pause.visible) return;
+      ctrlSkip = true;
+      vm.skipMode = true;
+      if (!stage.uiActive) vm.userAdvance(); // the line on screen moves on at once
+    } else if (e.code === 'Space' || e.code === 'Enter') {
       if (!stage.uiActive) {
         e.preventDefault();
         vm.userAdvance();

@@ -1,11 +1,11 @@
 /**
  * The pause panel. This one is the port's own: the original has no pause. It holds everything the port adds
- * to the game (language, pacing, Auto and Skip, quick save, the log, the chapter list, sound levels, save
+ * to the game (language, pacing, Skip, quick save, the log, the chapter list, sound levels, save
  * files in and out) and the two commands of the original's window menu, Exit and full screen.
  *
  * It is made to look like a panel of the game. The body is the save panel's own picture (savpnl2), slides in
  * the way that panel does and keeps its RETURN button (savpnl1), which here goes back to the game. The plate
- * says PAUSE PANEL instead, and where the save panel has its three levers this one has four lamp keys, each a
+ * says PAUSE PANEL instead, and where the save panel has its three levers this one has three lamp keys, each a
  * copy of RETURN's frame with a lamp of its own. The screen shows lists: white lettering, the choice
  * window's orange bar (select1) on the row under the pointer, and line work in the orange of the save
  * panel's display.
@@ -38,8 +38,9 @@ const L = {
   gauge: { x: 250, w: 200, segs: 20, h: 16 },
   // The save panel's plate: its lettering sits in these columns and rows, and the row above is plain.
   plate: { x0: 30, x1: 302, y0: 25, y1: 58, from: 22, base: 55, capPx: 41, maxW: 266, left: 35 },
-  // The strip of the panel that holds RETURN's frame, copied upwards four times over the levers.
-  band: { x: 651, y: 446, w: 124, h: 95, firstY: 66, count: 4 },
+  // The strip of the panel that holds RETURN's frame, copied upwards three times over the levers, as far
+  // apart as RETURN and each other.
+  band: { x: 651, y: 446, w: 124, h: 95, firstY: 90, pitch: 119, count: 3 },
   // Inside one copy of that strip: the frame's lettering, the line right of it, the lamp, where a click counts.
   key: {
     label: { x: 17, y: 14, w: 55, h: 11, textX: 20, base: 24 },
@@ -312,7 +313,7 @@ export class PausePanel {
   _keyRect(i, part) {
     const B = L.band;
     const p = L.key[part];
-    return { x: B.x + p.x, y: B.firstY + B.h * i + p.y, w: p.w, h: p.h };
+    return { x: B.x + p.x, y: B.firstY + B.pitch * i + p.y, w: p.w, h: p.h };
   }
 
   _gaugeRect(k) {
@@ -696,7 +697,7 @@ export class PausePanel {
   }
 
   /**
-   * The save panel's picture turned into this panel's: PAUSE PANEL on the plate, and RETURN's frame four
+   * The save panel's picture turned into this panel's: PAUSE PANEL on the plate, and RETURN's frame three
    * more times where the levers were, each with a name of its own.
    */
   _makeChassis(p2) {
@@ -735,7 +736,7 @@ export class PausePanel {
     const K = L.key;
     const names = words.lamps;
     for (let i = 0; i < B.count; i++) {
-      const y = B.firstY + B.h * i;
+      const y = B.firstY + B.pitch * i;
       g.putImageData(strip, B.x, y);
       // RETURN's lettering goes: each row takes the metal's colour from the strip's clean left edge
       for (let r = 0; r < K.label.h; r++) {
