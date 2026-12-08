@@ -3,6 +3,10 @@
  * Settings screen. Each item is a box of its own cut from the picture `select2`; the item under the pointer
  * carries a bar, and the chosen one flashes between the two bar pictures for 31 frames before the script
  * goes on (object at renderer + 0x1304; sub_00414440, sub_00414650, sub_004149a0, sub_004156e0).
+ * The port draws its own light in place of the blue bar pictures: the inner edge of the box glows in the
+ * orange of the rest of its panels, and the chosen box flashes brighter with the original's timing.
+ * The port's too: a label sits in the middle of its box, a whole box answers the pointer, and the boxes of a
+ * row stand side by side (a box narrows to the row's step if its label still fits, else the row spreads).
  *
  * Coordinates in the original count up from the bottom of the window; they are turned round here.
  */
@@ -12,11 +16,19 @@ const PIECE_H = 59;
 const INSET = 0.998;             // side by side, a piece counts for 99.8 % of its width
 const ALPHA_PATCH = { x0: 14, y0: 12, x1: 255, y1: 46, alpha: 119 }; // the inside of a box is made this see-through (0x415a50)
 const FRAME = { left: [0, 32], mid: [32, 116], tile: [108, 8], right: [148, 32], overlap: 0.3 };
-const BAR = { left: [0, 64], mid: [64, 52], tile: [64, 8], right: [116, 64], back: 0.5, rows: [59, 118] };
+// The well inside a box, from its top-left corner (ends exclusive): columns 13 up to 19 into the right piece,
+// rows 11..47; the light rim of the art lies just outside it.
+const WELL = { left: 13, intoRight: 19, top: 11, bottom: 48 };
+// The light on the box under the pointer (`hover`) and the bright half of the chosen box's flash (`flash`).
+const GLOW = {
+  hover: { line: 'rgba(255, 170, 30, 1)', halo: 'rgba(243, 152, 0, 1)', blur: 10, passes: 3, tint: 'rgba(243, 152, 0, 0.06)' },
+  flash: { line: 'rgba(255, 226, 150, 1)', halo: 'rgba(255, 190, 60, 1)', blur: 14, passes: 4, tint: 'rgba(255, 170, 40, 0.24)' },
+};
 // The lettering as the game shows it: measured on screenshots of the running game, the labels are Tahoma
 // in a 26-pixel cell (an em of 21.54) with each letter set one pixel closer to the last ("Settings" 70.9
 // wide, "System Settings" 139.3, capitals 16 high).
-const TEXT = { w: 242, h: 32, ascent: 23, fontPx: 21.54, spacing: -1 };
+const TEXT = { fontPx: 21.54, spacing: -1, pad: 8 }; // pad: the least room left and right of a label in its box
+const CJK = /[\u3000-\u30ff\u3400-\u9fff\uff00-\uffef]/;
 const FONT_LATIN = 'Tahoma, Verdana, "DejaVu Sans", Arial';
 
 /** Length of a text in Shift-JIS bytes, which is how the original measures its labels. */
@@ -40,6 +52,8 @@ export class Select02 {
     this.msg = null;
     this.art = null;
     this.cur = null;             // the open menu
+    this._glows = new Map();     // drawn glows, by size and kind
+    this._measure = document.createElement('canvas').getContext('2d');
     this._wantArt();
   }
 
@@ -103,19 +117,72 @@ export class Select02 {
     if (!m) return;
     m.items = labels.slice(0, 40).map((s) => String(s ?? ''));
     m.bc = m.items.reduce((v, s) => Math.max(v, sjisBytes(s)), 0);
+    m.lay = null;
   }
 
   abort() { this.cur = null; }
 
   // ---------------------------------------------------------------- layout
 
+  /** Width of a label as it is drawn: letter by letter, each one pixel closer to the last. */
+  _labelWidth(x, label) {
+    let w = 0;
+    let n = 0;
+    for (const ch of label) { w += x.measureText(ch).width; n++; }
+    return n ? w + TEXT.spacing * (n - 1) : 0;
+  }
+
+  /**
+   * How wide the boxes are, how far apart the boxes of a row stand and how big the lettering is. The original
+   * sizes every box by the longest label in Shift-JIS bytes. A box too narrow for its label grows. A row
+   * (style 1) keeps the original's step, as the title row has it: a wider box narrows to the step and the
+   * lettering of that menu shrinks until the longest label fits (to 80 % at most, past that the row spreads).
+   */
+  _layout(m) {
+    // measured again once a web font has come in, or the labels would sit by the fallback's widths
+    const key = `${this._font()}|${document.fonts ? document.fonts.status : ''}`;
+    if (m.lay && m.lay.key === key) return m.lay;
+    const x = this._measure;
+    const measure = (px) => {
+      x.font = this._font(px);
+      return m.items.map((s) => this._labelWidth(x, s));
+    };
+    const room = (k) => this._well(this._framePieces(k)).w - 2 * TEXT.pad;
+    let px = TEXT.fontPx;
+    let widths = measure(px);
+    let k = m.bc >= 14 ? m.bc - 13 : 0;
+    while (room(k) < Math.max(0, ...widths)) k++;
+    let pitch = 0;
+    if (m.style.a === 1) {
+      pitch = m.style.b + 200;
+      // the original's own row overlaps by under a pixel (a 195.4-wide box every 195); that much stays
+      while (k > 0 && this._boxWidth(k) > pitch + 1) k--;
+      const floor = TEXT.fontPx * 0.8;
+      while (Math.max(0, ...widths) > room(k) && px > floor) {
+        px = Math.max(floor, px - 0.25);
+        widths = measure(px);
+      }
+      while (room(k) < Math.max(0, ...widths)) k++;
+      pitch = Math.max(pitch, Math.ceil(this._boxWidth(k) - 1));
+    }
+    const frame = this._framePieces(k);
+    m.lay = { key, px, widths, frame, well: this._well(frame), w: this._boxWidth(k), pitch };
+    return m.lay;
+  }
+
+  _boxWidth(k) {
+    const f = this._framePieces(k);
+    const last = f[f.length - 1];
+    return last[2] + last[1];
+  }
+
   /** Top-left corner of item i's box, y down (sub_00414440). */
   _item(m, i) {
-    const { a, b, c } = m.style;
+    const { a, c } = m.style;
     let x;
     let up;
     if (a === 1) {
-      x = (b + 200) * i + m.x0 + 22;
+      x = this._layout(m).pitch * i + m.x0 + 22;
       up = m.y0 + 10;
     } else if (a === 2) {
       x = 220 * Math.floor(i / 7) + m.x0 + 22;
@@ -129,20 +196,14 @@ export class Select02 {
     return { x, y: WIN_H - up - PIECE_H, up };
   }
 
-  /** Where the text of item i starts: 22 right of and 10 above the box's corner, 32 high. */
-  _text(m, i) {
-    const it = this._item(m, i);
-    return { x: it.x + 22, y: WIN_H - (it.up + 10) - TEXT.h };
-  }
-
+  /** The item whose box is under the pointer, or -1. */
   _hoverAt(m) {
     const { x, y } = this.host.mouse;
     if (x < 0 || y < 0) return -1;
-    const w = 10 * m.bc;
+    const { w } = this._layout(m);
     for (let i = 0; i < m.items.length; i++) {
-      const t = this._text(m, i);
-      // edges included; the rectangle is 31.936 high counted up from the text's bottom edge
-      if (x >= t.x && x <= t.x + w && y <= t.y + TEXT.h && y >= t.y + TEXT.h - 31.936) return i;
+      const it = this._item(m, i);
+      if (x >= it.x && x < it.x + w && y >= it.y && y < it.y + PIECE_H) return i;
     }
     return -1;
   }
@@ -208,8 +269,8 @@ export class Select02 {
     }
   }
 
-  _framePieces(bc) {
-    const k = bc >= 14 ? bc - 13 : 0;
+  /** The pieces of a box with k middle tiles. */
+  _framePieces(k) {
     const out = [[FRAME.left[0], FRAME.left[1], 0]];
     let at = FRAME.left[1] * INSET - FRAME.overlap;
     out.push([FRAME.mid[0], FRAME.mid[1], at]);
@@ -219,18 +280,49 @@ export class Select02 {
     return out;
   }
 
-  _barPieces(bc) {
-    const k = bc >= 10 ? bc - 9 : 0;
-    const out = [[BAR.left[0], BAR.left[1], 0]];
-    let at = BAR.left[1] * INSET;
-    out.push([BAR.mid[0], BAR.mid[1], at]);
-    at += BAR.mid[1] * INSET;
-    for (let i = 0; i < k; i++) { out.push([BAR.tile[0], BAR.tile[1], at]); at += BAR.tile[1] * INSET; }
-    out.push([BAR.right[0], BAR.right[1], at - BAR.back]);
-    return out;
+  /** The well of a box drawn with `frame` pieces: x, y and size from the box's top-left corner. */
+  _well(frame) {
+    const right = frame[frame.length - 1][2];
+    const x = WELL.left;
+    return { x, y: WELL.top, w: Math.ceil(right + WELL.intoRight) - x, h: WELL.bottom - WELL.top };
   }
 
-  _font() { return `${TEXT.fontPx}px ${FONT_LATIN}, ${this.host.font}`; }
+  /** The light on a well of w x h, glowing in from its edges; drawn once per size and kind. */
+  _glow(w, h, kind) {
+    const key = `${w}x${h}:${kind}`;
+    let c = this._glows.get(key);
+    if (c) return c;
+    const g = GLOW[kind];
+    c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const x = c.getContext('2d');
+    x.fillStyle = g.tint;
+    x.fillRect(0, 0, w, h);
+    // A frame around the well, out of sight, whose shadow falls inward over the edges.
+    const pad = 40;
+    x.save();
+    x.beginPath();
+    x.rect(0, 0, w, h);
+    x.clip();
+    x.shadowColor = g.halo;
+    x.shadowBlur = g.blur;
+    x.fillStyle = '#000';
+    for (let i = 0; i < g.passes; i++) {
+      x.beginPath();
+      x.rect(-pad, -pad, w + 2 * pad, h + 2 * pad);
+      x.rect(0, 0, w, h);
+      x.fill('evenodd');
+    }
+    x.restore();
+    x.strokeStyle = g.line;
+    x.lineWidth = 1;
+    x.strokeRect(0.5, 0.5, w - 1, h - 1);
+    this._glows.set(key, c);
+    return c;
+  }
+
+  _font(px = TEXT.fontPx) { return `${px}px ${FONT_LATIN}, ${this.host.font}`; }
 
   paint(ctx) {
     const m = this.cur;
@@ -240,7 +332,8 @@ export class Select02 {
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
 
-    const frame = this._framePieces(m.bc);
+    const lay = this._layout(m);
+    const { frame, well } = lay;
     for (let i = 0; i < n; i++) {
       const it = this._item(m, i);
       this._chain(ctx, frame, it.x, it.y, 0);
@@ -252,29 +345,43 @@ export class Select02 {
       this.host.drawQuad(ctx, msg, 0, 0, msg.width, msg.height, x, y, msg.width, msg.height);
     }
 
-    ctx.font = this._font();
+    // the light goes under the lettering; the chosen box flashes bright, plain, bright, plain (10 frames each)
+    const lit = m.blink >= 0 ? m.result - 1 : m.hover;
+    if (lit >= 0 && lit < n) {
+      const bright = m.blink >= 0 && Math.floor(m.blink / 10) % 2 === 0;
+      const it = this._item(m, lit);
+      ctx.drawImage(this._glow(well.w, well.h, bright ? 'flash' : 'hover'), it.x + well.x, it.y + well.y);
+    }
+
+    ctx.font = this._font(lay.px);
     ctx.textBaseline = 'alphabetic';
     ctx.fillStyle = '#fff';
-    const bar = this._barPieces(m.bc);
-    const lit = m.blink >= 0 ? m.result - 1 : m.hover;
-    const variant = m.blink >= 0 && Math.floor(m.blink / 10) % 2 === 0 ? 1 : 0;
+    // Latin lettering is centred on its capitals, so the labels of a row share one line whatever their
+    // ascenders and descenders; a label in Japanese is centred on its own outline
+    const cap = ctx.measureText('H').actualBoundingBoxAscent;
     for (let i = 0; i < n; i++) {
-      const t = this._text(m, i);
+      // in the middle of the well, both ways, on whole pixels
+      const label = m.items[i];
+      const it = this._item(m, i);
+      const wx = it.x + well.x;
+      const wy = it.y + well.y;
+      let rise = cap;
+      if (CJK.test(label)) {
+        const box = ctx.measureText(label);
+        rise = box.actualBoundingBoxAscent - box.actualBoundingBoxDescent;
+      }
+      const x = Math.round(wx + (well.w - lay.widths[i]) / 2);
+      const base = Math.round(wy + (well.h + rise) / 2);
       ctx.save();
       ctx.beginPath();
-      ctx.rect(t.x, t.y, TEXT.w, TEXT.h + 1);
+      ctx.rect(wx, wy, well.w, well.h);
       ctx.clip();
-      ctx.translate(t.x + 0.5, t.y + 0.5 + TEXT.ascent);
-      let pen = 0;
-      for (const ch of m.items[i]) {
-        ctx.fillText(ch, pen, 0);
+      let pen = x;
+      for (const ch of label) {
+        ctx.fillText(ch, pen, base);
         pen += ctx.measureText(ch).width + TEXT.spacing;
       }
       ctx.restore();
-      if (i === lit) {
-        const it = this._item(m, i);
-        this._chain(ctx, bar, it.x - 18, it.y + 2, BAR.rows[variant]);
-      }
     }
     ctx.restore();
   }
