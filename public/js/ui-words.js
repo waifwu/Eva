@@ -1,0 +1,158 @@
+/**
+ * The words of the game's own menus and panels in each language: the labels the scripts give the title and
+ * settings rows, the lettering in the panels' pictures and the port's own panel words. English is what the
+ * 2006 edition shows (in Japanese too, where its pictures and scripts are lettered in English); Russian is
+ * the port's. A word with no entry for a language is shown as the game has it.
+ */
+
+/** The labels of the select02 rows and lists, as the scripts and the settings lists give them. */
+const MENU = {
+  en: { '戻る': 'Return', '大': 'Large', '中': 'Medium', '小': 'Small', '極小': 'Tiny' },
+  ru: {
+    Start: 'Начать', Load: 'Загрузить', 'System Settings': 'Настройки', Album: 'Альбом', Exit: 'Выход',
+    Resolution: 'Разрешение', 'Event Texture Size': 'Текстуры сцен', 'Face Texture Size': 'Текстуры лиц',
+    'Face Size': 'Размер лиц', Return: 'Назад',
+    '戻る': 'Назад', '大': 'Крупные', '中': 'Средние', '小': 'Мелкие', '極小': 'Очень мелкие',
+  },
+};
+
+/** A select02 label in `lang`; a trailing " *" (the current choice) is kept. */
+export function menuLabel(label, lang) {
+  const s = String(label ?? '');
+  if (lang === 'ja') return s;
+  const m = /^(.*?)( \*)?$/.exec(s);
+  const base = m[1];
+  const star = m[2] || '';
+  const table = MENU[lang] || MENU.en;
+  let out = table[base.trim()] ?? (lang !== 'en' ? MENU.en[base.trim()] : undefined) ?? base;
+  if (lang === 'ru') out = out.replace(/^(\d+x\d+)pixel$/, '$1 пикс.');
+  return out + star;
+}
+
+/** The panels' words: Japanese shows the English of the original's pictures. */
+const PANEL = {
+  en: {
+    pausePlate: 'PAUSE PANEL', pauseTab: 'PAUSE', suspended: 'GAME SUSPENDED', edition: 'IRON MAIDEN  SPECIAL EDITION',
+    lamps: ['AUTO', 'SKIP', 'Q.SAVE', 'Q.LOAD'], keys: ['AUTO', 'SKIP', 'SAVE', 'LOAD'],
+    animation: 'Animation',
+  },
+  ru: {
+    pausePlate: 'ПАУЗА', pauseTab: 'ПАУЗА', suspended: 'ИГРА ПРИОСТАНОВЛЕНА', edition: 'СТАЛЬНАЯ ПОДРУЖКА  ОСОБОЕ ИЗДАНИЕ',
+    lamps: ['АВТО', 'ПРОПУСК', 'Б.СОХР.', 'Б.ЗАГР.'], keys: ['АВТО', 'ПРОП.', 'СОХР.', 'ЗАГР.'],
+    animation: 'Анимация',
+  },
+};
+
+export function panelWords(lang) {
+  return PANEL[lang] || PANEL.en;
+}
+
+/** What the chapter list's tags say. */
+const TAGS = {
+  en: { story: 'STORY', adventure: 'ADVENTURE', choice: 'CHOICE', ending: 'ENDING', se: '2006 SE' },
+  ru: { story: 'СЮЖЕТ', adventure: 'ПОИСК', choice: 'ВЫБОР', ending: 'КОНЦОВКА', se: 'БОНУС' },
+};
+
+export function chapterTag(tag, lang) {
+  const k = String(tag || '').toLowerCase();
+  return (TAGS[lang] || TAGS.en)[k] || TAGS.en[k] || k.toUpperCase();
+}
+
+/** The save slots' place names in Russian, row for row with SAVE_PLACES and SAVE_PLACES_EN. */
+const SCHOOL = '1-я средняя школа';
+const KABUKI = 'Син-Кабуки-тё';
+const HOSPITAL = 'Госпиталь ССО';
+const NERV = 'Штаб NERV';
+export const SAVE_PLACES_RU = [
+  `${SCHOOL}  Шкафчики для обуви`,
+  `${SCHOOL}  Коридор`,
+  `${SCHOOL}  За теннисным кортом`,
+  `${SCHOOL}  Кабинет домоводства`,
+  `${SCHOOL}  Крыша`,
+  `${SCHOOL}  Библиотека`,
+  `${SCHOOL}  Класс`,
+  `${KABUKI}  Квартал 1-1`,
+  `${KABUKI}  Квартал 1-2`,
+  `${KABUKI}  Квартал 1-4`,
+  `${KABUKI}  Квартал 2-2`,
+  `${KABUKI}  Квартал 2-3`,
+  `${KABUKI}  Квартал 3-2`,
+  `${KABUKI}  Квартал 3-3`,
+  `${KABUKI}  Квартал 4-3`,
+  `${KABUKI}  Квартал 5-1`,
+  `${KABUKI}  Квартал 5-3`,
+  `${KABUKI}  Квартал 5-4`,
+  `${KABUKI}  Квартал 6-2`,
+  `${KABUKI}  Квартал 6-3`,
+  `${KABUKI}  Тротуар у путепровода`,
+  `${KABUKI}  Кафе «Ренуар»`,
+  `${HOSPITAL}  Вход`,
+  `${HOSPITAL}  Вестибюль`,
+  `${HOSPITAL}  Коридор`,
+  `${HOSPITAL}  Туалет`,
+  `${HOSPITAL}  Крыша`,
+  `${HOSPITAL}  Реанимация`,
+  `${HOSPITAL}  Реанимация`,
+  `${NERV}  Ворота Геофронта`,
+  `${NERV}  Проход A-1`,
+  `${NERV}  Проход B-1`,
+  `${NERV}  Проход B-2`,
+  `${NERV}  Сектор D-5`,
+  `${NERV}  Эскалатор E-1 (вниз)`,
+  `${NERV}  Эскалатор E-1 (вверх)`,
+  `${NERV}  Проход C-1 (туда)`,
+  `${NERV}  Проход C-1 (обратно)`,
+  `${NERV}  Лифтовый холл L-1`,
+  `${NERV}  Проход C-2 (туда)`,
+  `${NERV}  Проход C-2 (обратно)`,
+  `${NERV}  Арбузная грядка Кадзи`,
+  `${NERV}  Лифт V-1`,
+  `${NERV}  Лифтовый холл L-2`,
+  `${NERV}  Мужская раздевалка`,
+  `${NERV}  Уголок с автоматами`,
+  `${NERV}  Лифтовый холл L-3`,
+  `${NERV}  Центральный командный пункт`,
+  `${NERV}  Проход G-4 (туда)`,
+  `${NERV}  Проход G-4 (обратно)`,
+  `${NERV}  Лаборатория д-ра Акаги`,
+  `${NERV}  Лифтовый холл L-4`,
+  `${NERV}  Ангар Евы-00`,
+  `${NERV}  Ангар Евы-01`,
+  `${NERV}  Ангар Евы-02`,
+  `${NERV}  Комната ожидания`,
+  'Карта на столе',
+  'Перерыв',
+];
+
+/** The pictures' lettering, as lettering.js draws it over them. */
+const PICTURE = {
+  en: {
+    lines: {
+      bg02m01: 'Choose a button and click it',
+      bg02m02: 'Choose the setting to change and click it',
+      bg02m03: 'Once more in slow motion',
+      msg0001: 'Turn the mouse wheel to zoom the picture in and out',
+    },
+    back: 'BACK',
+  },
+  ru: {
+    lines: {
+      bg02m01: 'Выберите кнопку и щёлкните по ней',
+      bg02m02: 'Выберите настройку и щёлкните по ней',
+      bg02m03: 'Ещё раз, замедленно',
+      msg0001: 'Колесо мыши приближает и отдаляет картинку',
+    },
+    back: 'НАЗАД',
+    savePlate: 'СОХРАНЕНИЯ',
+    albumPlate: 'АЛЬБОМ',
+    edition: ['СТАЛЬНАЯ ПОДРУЖКА', 'ОСОБОЕ ИЗДАНИЕ'],
+    ret: 'ВОЗВРАТ',
+    date: 'ДАТА РЕАЛЬНОГО МИРА',
+    // the SAVE, LOAD and VOID levers' caps, as short as the pause panel's keys
+    levers: ['СОХР.', 'ЗАГР.', 'УДАЛ.'],
+  },
+};
+
+export function pictureWords(lang) {
+  return PICTURE[lang] || PICTURE.en;
+}

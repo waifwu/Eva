@@ -11,6 +11,8 @@
  * Coordinates in the original count up from the bottom of the window; they are turned round here.
  */
 
+import { menuLabel } from './ui-words.js';
+
 const WIN_H = 666;
 const PIECE_H = 59;
 const INSET = 0.998;             // side by side, a piece counts for 99.8 % of its width
@@ -31,12 +33,15 @@ const TEXT = { fontPx: 21.54, spacing: -1, pad: 8 }; // pad: the least room left
 const CJK = /[\u3000-\u30ff\u3400-\u9fff\uff00-\uffef]/;
 const FONT_LATIN = 'Tahoma, Verdana, "DejaVu Sans", Arial';
 
-/** Length of a text in Shift-JIS bytes, which is how the original measures its labels. */
+/**
+ * Length of a text in Shift-JIS bytes, which is how the original measures its labels. Cyrillic counts one
+ * byte a letter here: the port draws it at Latin widths, not as the full-width letters Shift-JIS has.
+ */
 function sjisBytes(s) {
   let n = 0;
   for (const ch of String(s)) {
     const c = ch.codePointAt(0);
-    n += c < 0x80 || (c >= 0xff61 && c <= 0xff9f) ? 1 : 2;
+    n += c < 0x80 || (c >= 0xff61 && c <= 0xff9f) || (c >= 0x400 && c <= 0x4ff) ? 1 : 2;
   }
   return n;
 }
@@ -83,9 +88,10 @@ export class Select02 {
   locate(x, y) { this.x0 = Number(x) || 0; this.y0 = Number(y) || 0; }
   setStyle(a, b, c) { this.style = { a: a | 0, b: Number(b) || 0, c: Number(c) || 0 }; }
 
-  /** The language changed: the line under the boxes comes again. */
+  /** The language changed: the line under the boxes comes again, and an open menu's labels change. */
   relang() {
     if (this.msgName) this.message(this.msgName);
+    if (this.cur) this.setLabels(this.cur.source);
   }
 
   /** select02.message NAME: the picture shown under the boxes while the menu is open. */
@@ -104,10 +110,11 @@ export class Select02 {
   async open(labels, { cancel = false } = {}) {
     this.abort();
     await this._wantArt();
-    const items = labels.slice(0, 40).map((s) => String(s ?? ''));
+    const source = labels.slice(0, 40).map((s) => String(s ?? ''));
+    const items = source.map((s) => menuLabel(s, this.host.lang));
     return new Promise((resolve) => {
       this.cur = {
-        items, cancel, resolve,
+        source, items, cancel, resolve,
         bc: items.reduce((m, s) => Math.max(m, sjisBytes(s)), 0),
         x0: this.x0, y0: this.y0, style: { ...this.style }, pitch: this.pitch,
         hover: -1, click: null, result: 0, blink: -1,
@@ -120,7 +127,8 @@ export class Select02 {
   setLabels(labels) {
     const m = this.cur;
     if (!m) return;
-    m.items = labels.slice(0, 40).map((s) => String(s ?? ''));
+    m.source = labels.slice(0, 40).map((s) => String(s ?? ''));
+    m.items = m.source.map((s) => menuLabel(s, this.host.lang));
     m.bc = m.items.reduce((v, s) => Math.max(v, sjisBytes(s)), 0);
     m.lay = null;
   }

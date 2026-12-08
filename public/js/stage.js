@@ -142,6 +142,7 @@ export class StageRenderer extends StageCore {
       drawQuad: host.drawQuad,
       loadLine: (url) => stage._fetchBitmap(url).then((b) => (b ? b.img : null)),
       get mouse() { return stage._mouse; },
+      get lang() { return stage.lang; },
       topInset: 0,
       viewW: VIEW_W,
     });
@@ -182,8 +183,9 @@ export class StageRenderer extends StageCore {
 
   _fetchBitmap(url) {
     const name = pictureName(url);
-    const lettered = letters(name, this.lang);
-    const key = lettered ? `${url}#${this.lang}` : url;
+    const lang = this.lang;
+    const lettered = letters(name, lang);
+    const key = lettered ? `${url}#${lang}` : url;
     let p = this._bitmaps.get(key);
     if (p) {
       this._bitmaps.delete(key); // keep recently used entries at the end
@@ -197,7 +199,7 @@ export class StageRenderer extends StageCore {
         const arc = res.headers.get('X-Image-Archive') || '';
         // straight alpha, so that the same picture can be a WebGL texture
         let img = await createImageBitmap(await res.blob(), { premultiplyAlpha: 'none' });
-        if (lettered) img = await letter(name, img);
+        if (lettered) img = await letter(name, img, lang);
         return { img, w: img.width, h: img.height, arc };
       } catch {
         return null;

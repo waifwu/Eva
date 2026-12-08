@@ -8,6 +8,7 @@
  * is one frame of the original's renderer, paint() draws what that frame shows.
  */
 import { ALBUM_NAMES } from './panel-data.js';
+import { panelWords } from './ui-words.js';
 
 const WIN_W = 1024;
 const WIN_H = 666;
@@ -413,9 +414,21 @@ export class AlbumPanel {
     return true;
   }
 
-  /** The language changed: the mouse-wheel hint comes again. */
+  /**
+   * The language changed: the mouse-wheel hint and the panel's picture (its plates are lettered in Russian)
+   * come again, and the captions are written anew.
+   */
   relang() {
-    Promise.resolve(this.host.loadArt('msg0001')).then((msg) => { if (this.art) this.art = { ...this.art, msg }; }).catch(() => {});
+    const gen = this._artGen;
+    Promise.all([this.host.loadArt('album1'), this.host.loadArt('msg0001')]).then(([album1, msg]) => {
+      if (gen !== this._artGen || !this.art) return;
+      this.art = { ...this.art, album1: album1 || this.art.album1, msg };
+      if (album1) {
+        this.panelBase = this._bakeWindows(album1);
+        this.panelArt = this.loadedPage > 0 ? this._bakeDigits(this.loadedPage) : null;
+      }
+    }).catch(() => {});
+    if (this.loadedPage > 0) this._buildCaptions(this._pageGen, this._gen);
   }
 
   // ---------------------------------------------------------------- loading
@@ -523,7 +536,9 @@ export class AlbumPanel {
   /** setComment text for a name (sub_00406390), '' when there is none. */
   _comment(stem) {
     const hit = this.comments.find((c) => sameText(stemOf(c.name), stem));
-    return hit ? hit.text : '';
+    if (!hit) return '';
+    // the album script's one word, "Animation", in the reader's language
+    return hit.text === 'Animation' ? panelWords(this.host.lang).animation : hit.text;
   }
 
   /**

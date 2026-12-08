@@ -160,9 +160,11 @@ const QUALITY = {
   faceScale: ['大', '中', '小', '極小'],
 };
 const BACK_LABEL = '戻る'; // first item of each of those lists, fixed in the program (0x4efbe0)
-// The port's English for those fixed items, shown in every language but Japanese.
-const QUALITY_EN = { faceScale: ['Large', 'Medium', 'Small', 'Tiny'] };
-const BACK_LABEL_EN = 'Return';
+// The select02 row shows these in the reader's language (ui-words.js), as it does the scripts' labels.
+// The scenes the 2006 edition added. The 1997 Russian translation has no lines for them, so in Russian the
+// story goes round them: a load of one goes on to the scene it would have led to, and a choice that leads
+// into one is not offered.
+const SE_ONLY = new Set(['ja001', 'ja002', 'ja003']);
 const TIMER_PERIOD_MS = 14;  // period of the engine's multimedia timer (timeSetEvent at 0x456837)
 
 export class ScriptVM {
@@ -822,7 +824,9 @@ export class ScriptVM {
         }
 
         if (ins.op === 'load') {
-          const targetStem = ins.target.replace(/\.[^.]+$/, '').toLowerCase();
+          let targetStem = ins.target.replace(/\.[^.]+$/, '').toLowerCase();
+          if (this.lang === 'ru') targetStem = await this._pastSeOnly(targetStem);
+          if (token !== this.runToken) return;
           const nextSc = await this.fetchScript(targetStem);
           if (token !== this.runToken) return;
           this.script = nextSc;
@@ -903,6 +907,29 @@ export class ScriptVM {
     return next?.op === 'goto' && next.target === '通常のゲームを始める';
   }
 
+  /** Where a load of `stem` goes in Russian: past the 2006 scenes to the one they lead on to. */
+  async _pastSeOnly(stem) {
+    for (let n = 0; SE_ONLY.has(stem) && n < 4; n++) {
+      const sc = await this.fetchScript(stem);
+      const next = (sc?.instructions || []).filter((x) => x.op === 'load').map((x) => x.target.replace(/\.[^.]+$/, '').toLowerCase());
+      const on = next.find((t) => t !== 'starmenu');
+      if (!on) break;   // a scene that ends the game has nowhere to go on to
+      stem = on;
+    }
+    return stem;
+  }
+
+  /** True when the choice `target` runs into a load of one of the 2006 scenes before any other load. */
+  _leadsToSeOnly(target) {
+    const at = this.resolveLabel(this.script, target);
+    if (at < 0) return false;
+    const ins = this.script.instructions;
+    for (let i = at; i < ins.length; i++) {
+      if (ins[i].op === 'load') return SE_ONLY.has(ins[i].target.replace(/\.[^.]+$/, '').toLowerCase());
+    }
+    return false;
+  }
+
   /** Opens the select02 row and waits for its answer: the item's number from 1, or 999 for a cancel. */
   async _select02(labels, opts) {
     this._blocks();
@@ -913,10 +940,9 @@ export class ScriptVM {
 
   /** One of the settings lists: "back" first, then the choices with the current one starred (0x41c0f0 on). */
   async _qualityList(kind, token) {
-    const english = this.lang !== 'ja';
-    const names = kind === 'resolution' ? ['1024 x 666  '] : (english && QUALITY_EN[kind]) || QUALITY[kind];
+    const names = kind === 'resolution' ? ['1024 x 666  '] : QUALITY[kind];
     const current = kind === 'resolution' ? 0 : this.quality[kind];
-    const labels = [english ? BACK_LABEL_EN : BACK_LABEL, ...names.map((n, i) => (i === current ? `${n} *` : n))];
+    const labels = [BACK_LABEL, ...names.map((n, i) => (i === current ? `${n} *` : n))];
     const r = await this._select02(labels, { cancel: true, big: true });
     if (token !== this.runToken) return;
     if (r === 1 || r === 999 || r - 2 >= names.length) { this.vars['select02.number'] = 999; return; }
@@ -1525,7 +1551,12 @@ export class ScriptVM {
     }
     if (cmd === '%select.wait') {
       // The list stays in place until an item is picked, so that a save made with the window open holds it.
-      const items = this.pendingSelects.slice(0, 12); // the window holds twelve items (0x413422)
+      let items = this.pendingSelects.slice(0, 12); // the window holds twelve items (0x413422)
+      const all = items;
+      if (this.lang === 'ru') {
+        const kept = items.filter((it) => !this._leadsToSeOnly(it.target));
+        if (kept.length) items = kept;
+      }
       if (items.length > 0) {
         const chosenIdx = await new Promise((resolve) => {
           this._blocks(); this._choiceResolve = resolve;
@@ -1533,8 +1564,8 @@ export class ScriptVM {
         });
         if (token !== this.runToken) return false;
         this.pendingSelects = [];
-        this.vars['select.number'] = chosenIdx + 1; // set before the jump (0x41a60d)
         const chosen = items[chosenIdx];
+        this.vars['select.number'] = all.indexOf(chosen) + 1; // set before the jump (0x41a60d)
         if (chosen) {
           const idx = this.resolveLabel(this.script, chosen.target);
           if (idx >= 0) this.pc = idx;

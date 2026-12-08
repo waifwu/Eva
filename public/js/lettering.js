@@ -1,6 +1,6 @@
 /**
- * English lettering for the game's own pictures that carry Japanese: the port's addition, not the
- * original's. When a language other than Japanese is chosen, these pictures are changed as they come in:
+ * Lettering for the game's own pictures in the reader's language: the port's addition, not the original's.
+ * When a language other than Japanese is chosen, these pictures are changed as they come in:
  *
  *   bg02m01, bg02m02  the line under the title and settings menus
  *   bg02m03           the album's "once more in slow motion" line
@@ -8,20 +8,29 @@
  *   savpnl1           the RETURN button: 戻る on its plate becomes BACK
  *   savpnl3           the date row of a save slot: 年 月 日 become / / and a space
  *
+ * In Russian the English of the panels' pictures is lettered too:
+ *
+ *   savpnl1           RETURN over each look of the button, and SAVE, LOAD and VOID on the levers' caps
+ *   savpnl2          the SAVE PANEL plate, the IRON MAIDEN plate beside it and RETURN
+ *   savpnl3           DATE OF THE REAL WORLD on the slot bars
+ *   album1            the ALBUM PANEL plate and its IRON MAIDEN plate
+ *
  * The save slot's place name is drawn by the save panel itself (placeName below), since an English name
  * is wider than the Japanese strip it replaces.
  *
  * Every change is drawn here over the original picture in its own colours; no picture is added.
  */
 
+import { pictureWords } from './ui-words.js';
+
 /** The lines, drawn in place of the pictures of the same size. */
 // The two menu lines are heavy letters with a black shadow two pixels down and right; the album's two are
 // lighter and have none.
 const LINES = {
-  bg02m01: { text: 'Choose a button and click it', px: 23, weight: 700, shadow: true },
-  bg02m02: { text: 'Choose the setting to change and click it', px: 23, weight: 700, shadow: true },
-  bg02m03: { text: 'Once more in slow motion', px: 25, weight: 400, shadow: false },
-  msg0001: { text: 'Turn the mouse wheel to zoom the picture in and out', px: 20, weight: 400, shadow: false },
+  bg02m01: { px: 23, weight: 700, shadow: true },
+  bg02m02: { px: 23, weight: 700, shadow: true },
+  bg02m03: { px: 25, weight: 400, shadow: false },
+  msg0001: { px: 20, weight: 400, shadow: false },
 };
 
 // The lines' colour, measured on the pictures: light cyan, its edges blended toward black.
@@ -35,7 +44,7 @@ const SERIF = '"Times New Roman", Times, "Liberation Serif", serif';
 // left and right columns are plate on every cell, lid or no lid.
 const RETURN_CELLS = [...Array.from({ length: 7 }, (_, j) => [112 * j, 725]), ...Array.from({ length: 5 }, (_, j) => [112 * j, 805])];
 const RETURN_BOX = { x0: 37, x1: 77, y0: 42, y1: 59 };
-const RETURN_TEXT = { text: 'BACK', font: `700 13px ${SERIF}`, cx: 56.5, cy: 50 };
+const RETURN_TEXT = { font: `700 13px ${SERIF}`, cx: 56.5, cy: 50 };
 
 // savpnl3: the date row of the two slot bar looks (bars at y 603 and 675; the third is a copy of the
 // first). 年, 月 and 日 sit between the digit pairs, on black, in rows 49..67 of the bar.
@@ -50,7 +59,51 @@ const DATE_RGB = [241, 146, 0];      // the colon's orange
 const DATE_FONT = `700 19px ${SERIF}`;
 const DATE_CY = 58;
 
+// The plates' engraved names (the pause panel letters its own the same way): their lettering lies in these
+// columns and rows, the row `from` above it is plain, and the new name stands on `base` from `left`.
+const PLATES = {
+  savpnl2: { x0: 30, x1: 302, y0: 25, y1: 58, from: 22, base: 55, capPx: 41, maxW: 266, left: 35, key: 'savePlate' },
+  album1: { x0: 173, x1: 412, y0: 220, y1: 251, from: 219, base: 246, capPx: 41, maxW: 232, left: 177, key: 'albumPlate' },
+};
+const PLATE_INK = '#6b695b';
+const PLATE_EDGE = 'rgba(252, 251, 228, 0.95)';
+
+// The small IRON MAIDEN / SPECIAL EDITION plates: the inside of their frame, between the rivets, and the
+// two lines' baselines.
+const EDITION = {
+  savpnl2: { x0: 314, x1: 437, y0: 30, y1: 54, bases: [41, 52], px: 12 },
+  album1: { x0: 425, x1: 549, y0: 224, y1: 248, bases: [234, 246], px: 12 },
+};
+const EDITION_INK = '#4c4b42';
+
+// RETURN over a lamp key's frame, as the pause panel's lamp keys have their names: from a corner `o`, the
+// name lies in the rows and columns of `label`, the frame's top line in the rows of `line`; each row of the
+// name's place takes the metal's colour from column `metal`.
+const LAMP = {
+  label: { x: 17, y: 14, w: 55, h: 11, textX: 20, base: 24 },
+  line: { y: 19, h: 3, to: 72 },
+  font: `700 10.5px ${SERIF}`, ink: '#d6d9dd', lineInk: '#d2d5d9',
+};
+const RETURN_LABEL = { o: [651, 446], metal: 653 };          // savpnl2
+const CELL_LABEL = { dx: -4, dy: -2, metal: 2 };              // each of savpnl1's RETURN cells
+
+// DATE OF THE REAL WORLD: orange on black in these columns, rows bar + 33..45
+const DATE_LABEL = { x0: 291, x1: 492, dy0: 33, dy1: 46, base: 45, px: 18, rgb: [225, 136, 0] };
+
+// savpnl1: the SAVE, LOAD and VOID levers, each a run of cells as the save panel reads them. On the first
+// eight or nine cells the word stands on the cap, lower and flatter as the cap tips back; on each cell it
+// is found as the pale pixels in columns x0..x1 with cap colour on both sides, within `reach`, in the same
+// row. Between its bevels (columns face0..face1) the cap is one colour across each row.
+const cellRun = (x0, y, w, n) => Array.from({ length: n }, (_, j) => [x0 + w * j, y]);
+const LEVERS = [
+  { w: 96, h: 179, cells: [...cellRun(0, 0, 96, 9), ...cellRun(0, 179, 96, 3)] },
+  { w: 96, h: 185, cells: [...cellRun(288, 179, 96, 6), ...cellRun(0, 364, 96, 6)] },
+  { w: 96, h: 176, cells: [...cellRun(576, 364, 96, 3), ...cellRun(0, 549, 96, 9)] },
+];
+const CAP = { x0: 20, x1: 74, face0: 19, face1: 66, reach: 22, minPixels: 12, shade: 0.15 };
+
 const NAMES = new Set([...Object.keys(LINES), 'savpnl1', 'savpnl3']);
+const NAMES_RU = new Set(['savpnl2', 'album1']);
 
 /** The picture name a picture URL asks for, lower case, or ''. */
 export function pictureName(url) {
@@ -61,19 +114,36 @@ export function pictureName(url) {
 
 /** True when `name` is a picture this module letters for `lang`. */
 export function letters(name, lang) {
-  return lang !== 'ja' && NAMES.has(name);
+  if (lang === 'ja') return false;
+  return NAMES.has(name) || (lang === 'ru' && NAMES_RU.has(name));
 }
 
 /**
- * The picture `img` (an ImageBitmap) with its lettering in English, as a new ImageBitmap of the same size;
+ * The picture `img` (an ImageBitmap) with its lettering in `lang`, as a new ImageBitmap of the same size;
  * `img` itself when there is nothing to change or it cannot be done.
  */
-export async function letter(name, img) {
+export async function letter(name, img, lang = 'en') {
   try {
+    const words = pictureWords(lang);
+    const ru = lang === 'ru';
     let c = null;
-    if (LINES[name]) c = line(LINES[name], img.width, img.height);
-    else if (name === 'savpnl1') c = relabelReturn(img);
-    else if (name === 'savpnl3') c = redate(img);
+    if (LINES[name]) c = line({ ...LINES[name], text: words.lines[name] }, img.width, img.height);
+    else if (name === 'savpnl1') {
+      c = relabelReturn(img, words.back);
+      if (ru) {
+        relabelCells(c, words.ret);
+        relabelLevers(c, words.levers);
+      }
+    } else if (name === 'savpnl3') {
+      c = redate(img);
+      if (ru) relabelDate(c, words.date);
+    } else if (ru && (name === 'savpnl2' || name === 'album1')) {
+      c = makeCanvas(img.width, img.height);
+      c.getContext('2d', { willReadFrequently: true }).drawImage(img, 0, 0);
+      plate(c, PLATES[name], words[PLATES[name].key]);
+      edition(c, EDITION[name], words.edition);
+      if (name === 'savpnl2') lampName(c, RETURN_LABEL.o, RETURN_LABEL.metal, words.ret);
+    }
     if (!c) return img;
     return await createImageBitmap(c, { premultiplyAlpha: 'none' });
   } catch {
@@ -129,14 +199,14 @@ function line({ text, px, weight, shadow }, w, h) {
  * and right ends, which keeps the plate's shading and a lid's edge across it), and BACK is darkened in by
  * as much as the characters darkened the plate there: the same weight under a lid as without one.
  */
-function relabelReturn(img) {
+function relabelReturn(img, text) {
   const c = makeCanvas(img.width, img.height);
   const g = c.getContext('2d', { willReadFrequently: true });
   g.drawImage(img, 0, 0);
   const B = RETURN_BOX;
   const bw = B.x1 - B.x0 + 1;
   const bh = B.y1 - B.y0;
-  const mask = textMask(RETURN_TEXT.text, RETURN_TEXT.font, bw, bh, RETURN_TEXT.cx - B.x0, RETURN_TEXT.cy - B.y0);
+  const mask = textMask(text, RETURN_TEXT.font, bw, bh, RETURN_TEXT.cx - B.x0, RETURN_TEXT.cy - B.y0, bw - 5);
   for (const [cx, cy] of RETURN_CELLS) {
     const x0 = cx + B.x0;
     const y0 = cy + B.y0;
@@ -198,19 +268,259 @@ function redate(img) {
   return c;
 }
 
-/** Coverage (0..1) of `text` centred on (cx, cy) in a w x h box. */
-function textMask(text, font, w, h, cx, cy) {
+/** Coverage (0..1) of `text` centred on (cx, cy) in a w x h box, narrowed to `maxW` if it is wider. */
+function textMask(text, font, w, h, cx, cy, maxW = Infinity) {
   const c = makeCanvas(w, h);
   const g = c.getContext('2d', { willReadFrequently: true });
   g.font = font;
   g.textAlign = 'center';
   g.textBaseline = 'alphabetic';
   g.fillStyle = '#fff';
-  g.fillText(text, cx, cy + capHeight(g) / 2);
+  const k = Math.min(1, maxW / Math.max(1, g.measureText(text).width));
+  g.translate(cx, 0);
+  g.scale(k, 1);
+  g.fillText(text, 0, cy + capHeight(g) / 2);
   const d = g.getImageData(0, 0, w, h).data;
   const out = new Float32Array(w * h);
   for (let i = 0; i < w * h; i++) out[i] = d[i * 4 + 3] / 255;
   return out;
+}
+
+// ---------------------------------------------------------------- the Russian panel lettering
+
+/** A plate's engraved name: its old lettering goes, every column taking the colour it has just above. */
+function plate(c, P, text) {
+  if (!P || !text) return;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  const plain = g.getImageData(P.x0, P.from, P.x1 - P.x0, 1);
+  for (let y = P.y0; y < P.y1; y++) g.putImageData(plain, P.x0, y);
+  g.save();
+  g.font = `700 ${P.capPx}px ${SERIF}`;
+  g.textAlign = 'left';
+  g.textBaseline = 'alphabetic';
+  const k = Math.min(1, P.maxW / g.measureText(text).width);
+  g.translate(P.left, P.base);
+  g.scale(k, 1);
+  g.fillStyle = PLATE_EDGE;     // the light edge the engraved letters have
+  g.fillText(text, 1.2, 1);
+  g.fillStyle = PLATE_INK;
+  g.fillText(text, 0, 0);
+  g.restore();
+}
+
+/** The small edition plate: its two lines go (each row runs from its left end to its right) and two come. */
+function edition(c, E, lines) {
+  if (!E || !lines) return;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  const w = E.x1 - E.x0 + 1;
+  const d = g.getImageData(E.x0 - 1, E.y0, w + 2, E.y1 - E.y0);
+  const p = d.data;
+  const rw = (w + 2) * 4;
+  for (let y = 0; y < E.y1 - E.y0; y++) {
+    const l = y * rw;
+    const r = l + rw - 4;
+    for (let x = 1; x <= w; x++) {
+      const t = x / (w + 1);
+      for (let k = 0; k < 3; k++) p[l + x * 4 + k] = Math.round(p[l + k] * (1 - t) + p[r + k] * t);
+    }
+  }
+  g.putImageData(d, E.x0 - 1, E.y0);
+  g.save();
+  g.font = `700 ${E.px}px ${SERIF}`;
+  g.textAlign = 'left';
+  g.textBaseline = 'alphabetic';
+  const room = w - 4;
+  const cx = E.x0 + w / 2;
+  lines.forEach((text, i) => {
+    const tw = g.measureText(text).width;
+    const k = Math.min(1, room / tw);
+    g.save();
+    g.translate(cx - (tw * k) / 2, E.bases[i]);
+    g.scale(k, 1);
+    g.fillStyle = 'rgba(252, 251, 228, 0.8)';
+    g.fillText(text, 0.6, 0.6);
+    g.fillStyle = EDITION_INK;
+    g.fillText(text, 0, 0);
+    g.restore();
+  });
+  g.restore();
+}
+
+/** A lamp key's name over its frame's top line, from corner `o`; the line runs on after the name. */
+function lampName(c, o, metalX, text) {
+  const g = c.getContext('2d', { willReadFrequently: true });
+  const K = LAMP;
+  const [ox, oy] = o;
+  for (let r = 0; r < K.label.h; r++) {
+    const px = g.getImageData(metalX, oy + K.label.y + r, 1, 1).data;
+    g.fillStyle = `rgb(${px[0]}, ${px[1]}, ${px[2]})`;
+    g.fillRect(ox + K.label.x, oy + K.label.y + r, K.label.w, 1);
+  }
+  g.save();
+  g.font = K.font;
+  g.textAlign = 'left';
+  g.textBaseline = 'alphabetic';
+  if ('letterSpacing' in g) g.letterSpacing = '0.6px';
+  const tw = g.measureText(text).width;
+  const k = Math.min(1, (K.label.w - 6) / tw);
+  g.translate(ox + K.label.textX, oy + K.label.base);
+  g.scale(k, 1);
+  g.fillStyle = K.ink;
+  g.fillText(text, 0, 0);
+  g.restore();
+  const end = ox + K.label.textX + Math.ceil(tw * k) + 3;
+  g.fillStyle = K.lineInk;
+  g.fillRect(end, oy + K.line.y, ox + K.line.to - end, K.line.h);
+}
+
+/** RETURN over every look of the button in savpnl1. */
+function relabelCells(c, text) {
+  for (const [cx, cy] of RETURN_CELLS) {
+    if (cx + 112 > c.width || cy + 80 > c.height) continue;
+    lampName(c, [cx + CELL_LABEL.dx, cy + CELL_LABEL.dy], cx + CELL_LABEL.metal, text);
+  }
+}
+
+/** DATE OF THE REAL WORLD on both slot bar looks. */
+function relabelDate(c, text) {
+  const g = c.getContext('2d');
+  const D = DATE_LABEL;
+  for (const base of DATE_BARS) {
+    g.fillStyle = '#000';
+    g.fillRect(D.x0, base + D.dy0, D.x1 - D.x0, D.dy1 - D.dy0);
+    g.save();
+    g.font = `700 ${D.px}px ${SERIF}`;
+    g.textAlign = 'left';   // the date marks before this centre theirs
+    g.textBaseline = 'alphabetic';
+    const tw = g.measureText(text).width;
+    const k = Math.min(1, (D.x1 - D.x0 - 4) / tw);
+    g.translate((D.x0 + D.x1) / 2 - (tw * k) / 2, base + D.base);
+    g.scale(k, 1);
+    g.fillStyle = rgb(D.rgb);
+    g.fillText(text, 0, 0);
+    g.restore();
+  }
+}
+
+/** The levers' words, `words` in SAVE, LOAD, VOID order, on every cell of each lever that shows one. */
+function relabelLevers(c, words) {
+  if (!words) return;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  LEVERS.forEach((L, i) => {
+    if (!words[i]) return;
+    for (const [x, y] of L.cells) {
+      if (x + L.w <= c.width && y + L.h <= c.height) leverCell(g, x, y, L.w, L.h, words[i]);
+    }
+  });
+}
+
+/**
+ * One lever cell: the old word goes (each of its rows takes the cap's colour in that row) and `text` fills
+ * the same box, each row in the old word's own colour there, a little shade around it as the old one had.
+ */
+function leverCell(g, cx, cy, w, h, text) {
+  const d = g.getImageData(cx, cy, w, h);
+  const p = d.data;
+  const at = (x, y) => (y * w + x) * 4;
+  const hi = (i) => Math.max(p[i], p[i + 1], p[i + 2]);
+  const sat = (i) => hi(i) - Math.min(p[i], p[i + 1], p[i + 2]);
+  const cap = (i) => sat(i) > 55 && hi(i) > 60;
+  const nearCap = (x, y, dir) => {
+    for (let k = 1; k <= CAP.reach; k++) {
+      const xx = x + dir * k;
+      if (xx < 0 || xx >= w) return false;
+      if (cap(at(xx, y))) return true;
+    }
+    return false;
+  };
+  // the old word
+  const word = new Uint8Array(w * h);
+  let x0 = w, x1 = -1, y0 = h, y1 = -1, n = 0;
+  for (let y = 0; y < h; y++) {
+    for (let x = CAP.x0; x < CAP.x1; x++) {
+      const i = at(x, y);
+      if (sat(i) >= 48 || hi(i) <= 105 || !nearCap(x, y, -1) || !nearCap(x, y, 1)) continue;
+      word[y * w + x] = 1;
+      n++;
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
+    }
+  }
+  if (n < CAP.minPixels) return;
+  const near = (x, y) => {
+    for (let yy = Math.max(0, y - 1); yy <= Math.min(h - 1, y + 1); yy++) {
+      for (let xx = Math.max(0, x - 1); xx <= Math.min(w - 1, x + 1); xx++) if (word[yy * w + xx]) return true;
+    }
+    return false;
+  };
+  // each row's cap colour (the middle value of the face away from the word) and word colour (the brighter
+  // half of its pixels)
+  const ry0 = Math.max(0, y0 - 1);
+  const ry1 = Math.min(h - 1, y1 + 1);
+  const face = [];
+  const ink = [];
+  for (let y = ry0; y <= ry1; y++) {
+    const bg = [[], [], []];
+    const fg = [];
+    for (let x = CAP.face0; x <= CAP.face1; x++) {
+      const i = at(x, y);
+      if (word[y * w + x]) fg.push([p[i], p[i + 1], p[i + 2]]);
+      else if (!near(x, y)) for (let k = 0; k < 3; k++) bg[k].push(p[i + k]);
+    }
+    face[y] = bg[0].length ? bg.map((v) => v.sort((a, b) => a - b)[v.length >> 1]) : null;
+    if (fg.length) {
+      fg.sort((a, b) => b[0] + b[1] + b[2] - (a[0] + a[1] + a[2]));
+      const top = fg.slice(0, Math.max(1, fg.length >> 1));
+      ink[y] = [0, 1, 2].map((k) => top.reduce((s, c) => s + c[k], 0) / top.length);
+    }
+  }
+  const fill = (rows) => {
+    let last = null;
+    for (let y = ry0; y <= ry1; y++) if (rows[y]) last = rows[y]; else rows[y] = last;
+    last = null;
+    for (let y = ry1; y >= ry0; y--) if (rows[y]) last = rows[y]; else rows[y] = last;
+  };
+  fill(face);
+  fill(ink);
+  if (!face[ry0] || !ink[ry0]) return;
+  // the new word, stretched to the old one's box, with a pixel of room around it for the shade
+  const bw = x1 - x0 + 1;
+  const bh = y1 - y0 + 1;
+  const mw = bw + 4;
+  const mh = ry1 - ry0 + 1;
+  const m = makeCanvas(mw, mh);
+  const mg = m.getContext('2d', { willReadFrequently: true });
+  mg.font = `700 100px ${SERIF}`;
+  mg.textAlign = 'left';
+  mg.textBaseline = 'alphabetic';
+  const t = mg.measureText(text);
+  const L = t.actualBoundingBoxLeft || 0;
+  const tw = L + (t.actualBoundingBoxRight || t.width);
+  const A = t.actualBoundingBoxAscent || 72;
+  const th = A + (t.actualBoundingBoxDescent || 0);
+  const kx = bw / tw;
+  const ky = bh / th;
+  mg.setTransform(kx, 0, 0, ky, 2 + L * kx, y0 - ry0 + A * ky);
+  mg.fillStyle = '#fff';
+  mg.fillText(text, 0, 0);
+  const ma = mg.getImageData(0, 0, mw, mh).data;
+  const alpha = (x, y) => (x < 0 || y < 0 || x >= mw || y >= mh ? 0 : ma[(y * mw + x) * 4 + 3] / 255);
+  for (let y = ry0; y <= ry1; y++) {
+    for (let mx = 0; mx < mw; mx++) {
+      const x = x0 - 2 + mx;
+      if (x < 0 || x >= w) continue;
+      const my = y - ry0;
+      const a = alpha(mx, my);
+      let s = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) s = Math.max(s, alpha(mx + dx, my + dy));
+      const dark = 1 - CAP.shade * s;
+      const i = at(x, y);
+      for (let k = 0; k < 3; k++) p[i + k] = Math.round(face[y][k] * dark * (1 - a) + ink[y][k] * a);
+    }
+  }
+  g.putImageData(d, cx, cy);
 }
 
 // ---------------------------------------------------------------- save slot place names

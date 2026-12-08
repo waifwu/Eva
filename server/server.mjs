@@ -477,16 +477,16 @@ const CHAPTERS = [
   { id: 'ava021', label: '', en: 'Chapter 1 — Mana Kirishima Transfers In', ru: 'Глава 1 — Новенькая Мана Кирисима', ja: '第1章・霧島マナ転校', tag: 'story' },
   { id: 'game01', label: '', en: 'Chapter 2 — First Day at School (Exploration)', ru: 'Глава 2 — Первый день в школе (Исследование)', ja: '第2章・初めての学校（探索）', tag: 'adventure' },
   { id: 'game02', label: '', en: 'Chapter 3 — Exploring NERV HQ', ru: 'Глава 3 — Исследование штаба NERV', ja: '第3章・ネルフ本部探索', tag: 'adventure' },
-  { id: 'ja001', label: '', en: '2006 SE Bonus — Asuka & Shinji Accidental Date (EN)', ru: '2006 SE Бонус — Случайное свидание Аски и Синдзи (EN)', ja: '特別編・アスカとシンジのお留守番・偶然デート編', tag: 'se' },
+  { id: 'ja001', label: '', en: '2006 SE Bonus — Asuka & Shinji Accidental Date (EN)', ru: 'Бонус 2006 — Случайное свидание Аски и Синдзи (EN)', ja: '特別編・アスカとシンジのお留守番・偶然デート編', tag: 'se' },
   { id: 'ava025b', label: '', en: 'Chapter 4 — Hakone Date Course Choice', ru: 'Глава 4 — Выбор маршрута свидания в Хаконэ', ja: '第4章・箱根デートコース選択', tag: 'choice' },
   { id: 'ava026', label: '', en: 'Chapter 5 — Date with Mana', ru: 'Глава 5 — Свидание с Маной', ja: '第5章・マナとのデート', tag: 'story' },
-  { id: 'ja002', label: '', en: '2006 SE Bonus — Mana, Musashi & Keita Military Academy (EN)', ru: '2006 SE Бонус — Военная академия: Мана, Мусаси и Кейта (EN)', ja: '特別編・マナとムサシとケイタの兵学校', tag: 'se' },
+  { id: 'ja002', label: '', en: '2006 SE Bonus — Mana, Musashi & Keita Military Academy (EN)', ru: 'Бонус 2006 — Военная академия: Мана, Мусаси и Кейта (EN)', ja: '特別編・マナとムサシとケイタの兵学校', tag: 'se' },
   { id: 'ava036', label: '', en: 'Chapter 6 — Trident Out of Control', ru: 'Глава 6 — «Трайдент» выходит из-под контроля', ja: '第6章・トライデント暴走', tag: 'story' },
   { id: 'ava039b', label: '何処園公園・ベンチ', en: 'Climax — Final Ending Choice (4 Endings)', ru: 'Кульминация — Выбор финала (4 концовки)', ja: 'クライマックス・エンディング分岐', tag: 'choice' },
   { id: 'ava041', label: '', en: 'Ending A — Asuka Route ("I Like Asuka")', ru: 'Концовка A — Ветка Аски', ja: 'エンディングA・アスカのことが好きだ', tag: 'ending' },
   { id: 'ava042', label: '', en: 'Ending B — Mana Route ("Train to Bring Mana Back")', ru: 'Концовка B — Ветка Маны (Поезд)', ja: 'エンディングB・列車でマナを連れ帰る', tag: 'ending' },
   { id: 'ava043', label: '', en: 'Ending C — Kaji Route ("Talk with Kaji-san")', ru: 'Концовка C — Ветка Кадзи', ja: 'エンディングC・加持さんに逢って相談', tag: 'ending' },
-  { id: 'ja003', label: '', en: 'Ending D (2006 SE New Ending) — Mana & Shinji (EN)', ru: 'Концовка D (Нов. финал 2006 SE) — Мана и Синдзи (EN)', ja: '特別編新エンディング・霧島マナとシンジ', tag: 'se' },
+  { id: 'ja003', label: '', en: 'Ending D (2006 SE New Ending) — Mana & Shinji (EN)', ru: 'Концовка D (новый финал 2006) — Мана и Синдзи (EN)', ja: '特別編新エンディング・霧島マナとシンジ', tag: 'se' },
 ];
 
 /**

@@ -8,6 +8,7 @@
  * this page has none, and Exit and full screen are in the pause panel.
  */
 import { AudioEngine } from './audio.js';
+import { panelWords, chapterTag } from './ui-words.js';
 import { StageRenderer } from './stage.js';
 import { LINE_BITMAP_H } from './stage-core.js';
 import { ScriptVM } from './vm.js';
@@ -279,7 +280,6 @@ const EXTRA_UI_LABELS = {
 };
 const LANG_ORDER = ['en', 'ru', 'ja'];
 const LANG_NAMES = { en: 'English', ru: 'Русский', ja: '日本語' };
-const CHAPTER_TAGS = { story: 'STORY', adventure: 'ADVENTURE', ending: 'ENDING', se: '2006 SE' };
 
 function t(key) {
   const dict = state.translations?.ui?.[state.lang] || state.translations?.ui?.en || {};
@@ -691,10 +691,10 @@ const pauseModel = {
   keys() {
     const game = inGame();
     return [
-      { text: 'AUTO', lit: vm.autoMode, disabled: !game, act: () => { vm.autoMode = !vm.autoMode; if (vm.autoMode) kickOnResume = true; } },
-      { text: 'SKIP', lit: vm.skipMode, disabled: !game, act: () => { vm.skipMode = !vm.skipMode; if (vm.skipMode) kickOnResume = true; } },
-      { text: 'SAVE', lit: false, disabled: !game || !vm.script, act: quickSave },
-      { text: 'LOAD', lit: false, disabled: !loadQuick(), act: () => { dropPause(); quickLoad(); } },
+      { text: panelWords(state.lang).keys[0], lit: vm.autoMode, disabled: !game, act: () => { vm.autoMode = !vm.autoMode; if (vm.autoMode) kickOnResume = true; } },
+      { text: panelWords(state.lang).keys[1], lit: vm.skipMode, disabled: !game, act: () => { vm.skipMode = !vm.skipMode; if (vm.skipMode) kickOnResume = true; } },
+      { text: panelWords(state.lang).keys[2], lit: false, disabled: !game || !vm.script, act: quickSave },
+      { text: panelWords(state.lang).keys[3], lit: false, disabled: !loadQuick(), act: () => { dropPause(); quickLoad(); } },
     ];
   },
 
@@ -708,14 +708,16 @@ const pauseModel = {
       }));
     }
     if (page === 'chapters') {
-      return (state.info?.chapters || []).map((ch) => {
+      // in Russian the 2006 scenes are not played (they have no Russian lines), so they are not listed
+      const chapters = (state.info?.chapters || []).filter((ch) => state.lang !== 'ru' || ch.tag !== 'se');
+      return chapters.map((ch) => {
         if (!chapterReached(ch)) return { label: t('notRead'), disabled: true };
         // "(EN)": the chapter has no Russian lines, which only matters to a Russian reader
         let label = ch[state.lang] || ch.en;
         if (state.lang !== 'ru') label = label.replace(/\s*\(EN\)\s*$/, '');
         return {
           label,
-          tag: CHAPTER_TAGS[ch.tag] || String(ch.tag || '').toUpperCase(),
+          tag: chapterTag(ch.tag, state.lang),
           act: () => jumpToChapter(ch),
         };
       });

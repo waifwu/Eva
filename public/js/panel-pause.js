@@ -13,6 +13,7 @@
  * It keeps its own time: the stage stops stepping the game while this is up, but steps this.
  */
 import { PANEL_FRAME } from './panel-save.js';
+import { panelWords } from './ui-words.js';
 
 const FRAME = PANEL_FRAME;
 const W = 800;
@@ -502,12 +503,15 @@ export class PausePanel {
     const Hd = L.head;
     ctx.drawImage(this._art.stripes, Hd.x, Hd.y);
     this._text(ctx, this._title, Hd.titleX, Hd.base, { size: 27, squeeze: 0.8, maxW: 300 });
-    this._text(ctx, 'GAME SUSPENDED', S.x + S.w - 20, Hd.base - 9, { size: 12, color: ORANGE, align: 'right', squeeze: 1 });
+    const words = panelWords(this.host.lang);
+    const sw = this._text(ctx, words.suspended, S.x + S.w - 20, Hd.base - 9, { size: 12, color: ORANGE, align: 'right', squeeze: 1 });
     if (Math.floor(this._clock / 36) % 2 === 0) {
+      // the line under it runs from the words' start to four pixels short of their end
+      const lw = Math.round(sw || 112);
       ctx.fillStyle = ORANGE;
-      ctx.fillRect(S.x + S.w - 20 - 112, Hd.base + 1 - 9, 108, 2);
+      ctx.fillRect(S.x + S.w - 20 - lw, Hd.base + 1 - 9, lw - 4, 2);
     }
-    this._text(ctx, 'IRON MAIDEN  SPECIAL EDITION', S.x + S.w - 20, Hd.base + 6, { size: 9, color: ORANGE_DEEP, align: 'right', squeeze: 1 });
+    this._text(ctx, words.edition, S.x + S.w - 20, Hd.base + 6, { size: 9, color: ORANGE_DEEP, align: 'right', squeeze: 1 });
     ctx.fillStyle = ORANGE;
     ctx.fillRect(Hd.x, Hd.ruleY, S.x + S.w - 20 - Hd.x, 2);
     ctx.fillRect(Hd.x, Hd.ruleY + 4, 96, 1);
@@ -713,7 +717,8 @@ export class PausePanel {
     for (let y = P.y0; y < P.y1; y++) g.putImageData(plain, P.x0, y);
     g.font = `700 ${P.capPx}px ${SERIF}`;
     g.textBaseline = 'alphabetic';
-    const name = 'PAUSE PANEL';
+    const words = panelWords(this.host.lang);
+    const name = words.pausePlate;
     const k = Math.min(1, P.maxW / g.measureText(name).width);
     g.save();
     g.translate(P.left, P.base);
@@ -728,7 +733,7 @@ export class PausePanel {
     const B = L.band;
     const strip = g.getImageData(B.x, B.y, B.w, B.h);
     const K = L.key;
-    const names = ['AUTO', 'SKIP', 'Q.SAVE', 'Q.LOAD'];
+    const names = words.lamps;
     for (let i = 0; i < B.count; i++) {
       const y = B.firstY + B.h * i;
       g.putImageData(strip, B.x, y);
@@ -741,8 +746,15 @@ export class PausePanel {
       g.font = `700 10.5px ${SERIF}`;
       g.fillStyle = '#d6d9dd';
       if ('letterSpacing' in g) g.letterSpacing = '0.6px';
-      g.fillText(names[i], B.x + K.label.textX, y + K.label.base);
-      const end = B.x + K.label.textX + Math.ceil(g.measureText(names[i]).width) + 3;
+      // a name too long for the frame's gap is set narrower
+      const nw = g.measureText(names[i]).width;
+      const nk = Math.min(1, (K.label.w - 6) / nw);
+      g.save();
+      g.translate(B.x + K.label.textX, y + K.label.base);
+      g.scale(nk, 1);
+      g.fillText(names[i], 0, 0);
+      g.restore();
+      const end = B.x + K.label.textX + Math.ceil(nw * nk) + 3;
       if ('letterSpacing' in g) g.letterSpacing = '0px';
       // the frame's top line runs on from the name
       g.fillStyle = '#d2d5d9';
@@ -801,9 +813,10 @@ export class PausePanel {
       g.textBaseline = 'alphabetic';
       if ('letterSpacing' in g) g.letterSpacing = '2px';
       g.fillStyle = 'rgba(30, 34, 26, 0.9)';
-      g.fillText('PAUSE', T.w / 2 + 1.5, 18);
+      const tabName = panelWords(this.host.lang).pauseTab;
+      g.fillText(tabName, T.w / 2 + 1.5, 18);
       g.fillStyle = v ? '#fff6a8' : '#e4e6d4';
-      g.fillText('PAUSE', T.w / 2 + 1, 17);
+      g.fillText(tabName, T.w / 2 + 1, 17);
       if ('letterSpacing' in g) g.letterSpacing = '0px';
       g.restore();
     }

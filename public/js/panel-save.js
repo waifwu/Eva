@@ -11,6 +11,7 @@
  * original's Direct3D does, so no half-pixel offsets are added here.
  */
 import { SAVE_PLACES, SAVE_PLACES_EN } from './panel-data.js';
+import { SAVE_PLACES_RU } from './ui-words.js';
 import { placeName, stripColor } from './lettering.js';
 
 const WIN_W = 1024;
@@ -518,8 +519,10 @@ export class SavePanel {
   // when the slot's header changes. Only a few are kept.
   _barCanvas(slot) {
     const h = this._hdr[slot + 1];
-    const english = this.host.lang !== 'ja';
-    const key = (h ? [h.place, h.year, h.month, h.day, h.hour, h.minute].join(',') : '-') + (english ? ':en' : '');
+    const lang = this.host.lang;
+    // the port's names in English or Russian; Japanese shows the strip of savpnl3
+    const names = lang === 'ru' ? SAVE_PLACES_RU : lang === 'ja' ? null : SAVE_PLACES_EN;
+    const key = (h ? [h.place, h.year, h.month, h.day, h.hour, h.minute].join(',') : '-') + `:${lang}`;
     const cached = this._bars.get(slot);
     if (cached && cached.key === key) {
       this._bars.delete(slot);
@@ -547,9 +550,9 @@ export class SavePanel {
         const pic = row ? row[1] : 0;
         const T = BAR.thumb;
         blit(g, p3, T.w * Math.floor(pic / T.perColumn) + s, T.h * (pic % T.perColumn), T.w, T.h, T.at.x, oy + T.at.y);
-        if (row && english) {
-          // the port's English name, in the colour of the place's Japanese strip, on the free top row
-          placeName(g, SAVE_PLACES_EN[p], this._placeColor(p), BAR.name.at.x, oy + BAR.name.at.y, BAR.nameRoom);
+        if (row && names) {
+          // the port's name, in the colour of the place's Japanese strip, on the free top row
+          placeName(g, names[p], this._placeColor(p), BAR.name.at.x, oy + BAR.name.at.y, BAR.nameRoom);
         } else if (row) {
           blit(g, p3, BAR.name.x + s, BAR.name.h * p, row[2], BAR.name.h, BAR.name.at.x, oy + BAR.name.at.y);
         }
