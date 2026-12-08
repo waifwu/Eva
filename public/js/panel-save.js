@@ -57,6 +57,12 @@ const SAVE = {
   hoverFrames: 2,     // frames per cell of the pointed-at animations (sub_0040d9e0(2, 4))
 };
 
+// What the port's pause panel takes over from this one: the place, the slide, the see-through inside and RETURN.
+export const PANEL_FRAME = {
+  x: SAVE.x, openTops: SAVE.openTops, closeTops: SAVE.closeTops, restTop: SAVE.restTop,
+  dim: SAVE.dim, shift: SAVE.shift, hoverFrames: SAVE.hoverFrames, ret: SAVE.levers[3],
+};
+
 // How a slot bar is put together (sub_00411c20), in the bar's own 500 x 72 piece; one piece per look.
 const BAR = {
   w: 500,

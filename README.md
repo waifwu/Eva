@@ -32,7 +32,8 @@ npm run verify
 
 ## Controls
 - **Click / `Space` / `Enter`**: Advance dialogue or skip wait
-- **`Esc` / `Backspace`** (or top-left `☰`): Toggle the left-side Pause Menu (pauses timer & voice playback)
+- **`Esc`** (or the `PAUSE` tab that comes down when the pointer is at the top edge of the picture): open the Pause Panel (pauses timer & voice playback). Right click or `Esc` goes back; `RETURN` resumes
+- **`Alt`+`Enter`**: Toggle full screen
 - **`L`**: Cycle subtitle & UI language live (`EN` → `RU` → `日本語`)
 
 ## Architecture & Features
@@ -47,4 +48,4 @@ npm run verify
   - **RU**: Authentic 1997 Russian patch subtitle bitmaps for all 2,821 shared dialogue occurrences (`RU · 1997 Patch`), while all 520 new 2006 Special Edition scene lines (`ja001`, `ja002`, `ja003`, SE ending lines in `ava039b`) automatically stay in English (`2006 SE Scene · EN`).
   - **日本語**: Original decrypted 2006 SE script text directly from `text.lb5`.
 - **Full 2006 SE Engine** ([server/script-parser.mjs](server/script-parser.mjs), [public/js/vm.js](public/js/vm.js), [public/js/stage.js](public/js/stage.js), [public/js/audio.js](public/js/audio.js)):
-  - Executes all 62 decrypted scripts with variables/arrays, indented `if`/`loop` blocks, `call`/`return`, Adventure Exploration (`%cmnd`), Story Choices (`%select`), HD `face1024` portraits, `%sprite` layered cel animations & AND masks, `%film` ZDF playback, `%selSpeed` camera pan & shake, the original's own title, settings, album and save scripts (tilted `bg02`/`bg03` title scene, `select02` menus, the 99-slot Save Panel and the 37-page Album Panel), and on-screen subtitles. Port extras live in one separate `Web port` menu-bar entry: language, pacing, Auto/Skip, quick save/load, volume, Backlog, Chapter/Ending Jump, opening-movie replay and JSON save export/import.
+  - Executes all 62 decrypted scripts with variables/arrays, indented `if`/`loop` blocks, `call`/`return`, Adventure Exploration (`%cmnd`), Story Choices (`%select`), HD `face1024` portraits, `%sprite` layered cel animations & AND masks, `%film` ZDF playback, `%selSpeed` camera pan & shake, the original's own title, settings, album and save scripts (tilted `bg02`/`bg03` title scene, `select02` menus, the 99-slot Save Panel and the 37-page Album Panel), and on-screen subtitles. Port extras live in the Pause Panel, drawn on the game canvas from the save panel's own artwork: Auto/Skip and quick save/load on four lamp keys, the message log, Chapter/Ending Jump, language, pacing, volume, full screen, opening-movie replay, JSON save export/import, Return to Title and Exit Game. The page has no menu bar.

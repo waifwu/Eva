@@ -1,10 +1,11 @@
 /**
  * The page around the game window. The game itself runs from the original's own scripts, start.txt first
  * (maker logos, opening movie, title screen); the title menu, the System Settings screen, the album and the
- * save screen are the scripts' and are drawn on the game canvas. What is here: the window's menu bar as the
- * original has it (Exit, the full-screen toggle, Version information), the places where a browser stands in
- * for Windows (save files, the album's record, quitting), and the one extra menu that holds what only this
- * port has.
+ * save screen are the scripts' and are drawn on the game canvas. What is here: the places where a browser
+ * stands in for Windows (save files, the album's record, full screen, quitting), and what the pause panel
+ * holds. That panel is the one thing on screen the original does not have: everything this port adds to the
+ * game is in it. The original's window has a menu bar (Exit, the full-screen toggle, Version information);
+ * this page has none, and Exit and full screen are in the pause panel.
  */
 import { AudioEngine } from './audio.js';
 import { StageRenderer } from './stage.js';
@@ -23,12 +24,8 @@ const STORAGE_ALBUM = 'gos_se_web_album_v2';   // places in the album's list, as
 const FRONT_SCRIPTS = new Set(['start', 'starmenu', 'system01', 'testalbum2']);
 // A picture that brings another one with it into the album (sub_00406150).
 const ALBUM_PAIRS = { c041c1: 'c041c3', cf006: 'cf006w', cf002: 'cf002c3' };
-// The lists of the System Settings screen, for the Version information box.
-const QUALITY_NAMES = {
-  event: ['740x400pixel', '1024x554pixel', '1894x1024pixel'],
-  faceTexture: ['160x180pixel', '228x256pixel', '455x512pixel'],
-  faceScale: ['大', '中', '小', '極小'],
-};
+// How many choices each list of the System Settings screen has.
+const QUALITY_CHOICES = { event: 3, faceTexture: 3, faceScale: 4 };
 
 const state = {
   lang: 'en', // 'en' | 'ru' | 'ja'
@@ -56,13 +53,6 @@ const movieOverlay = $('movie-overlay');
 const openingVideo = $('opening-video');
 const launchOverlay = $('launch-overlay');
 const stageToast = $('stage-toast');
-const portMenu = $('port-menu');
-const portButton = $('menu-port');
-
-const dlgVersion = $('dlg-version');
-const dlgSettings = $('dlg-settings');
-const dlgBacklog = $('dlg-backlog');
-const dlgChapters = $('dlg-chapters');
 
 const audio = new AudioEngine();
 const stage = new StageRenderer(canvas);
@@ -88,7 +78,7 @@ function loadSettings() {
     if (s.quality) {
       for (const k of Object.keys(state.quality)) {
         const v = Number(s.quality[k]);
-        if (Number.isInteger(v) && v >= 0 && v < QUALITY_NAMES[k].length) state.quality[k] = v;
+        if (Number.isInteger(v) && v >= 0 && v < QUALITY_CHOICES[k]) state.quality[k] = v;
       }
     }
   } catch { /* ignore */ }
@@ -182,10 +172,34 @@ function unlockCg(name, persist = true) {
 
 // ---- Localization Helpers ----
 const EXTRA_UI_LABELS = {
-  en: { returnTitle: 'Return to Title', volume: 'Volume', quickSave: 'Quick Save', quickLoad: 'Quick Load', quickSaved: 'Quick save made', albumUnlocked: 'All CGs unlocked', launch: 'Click to start', ended: 'The game has been closed. Reload the page to start it again.' },
-  ru: { returnTitle: 'В главное меню', volume: 'Громкость', quickSave: 'Быстрое сохранение', quickLoad: 'Быстрая загрузка', quickSaved: 'Сохранено', albumUnlocked: 'Все CG открыты', launch: 'Нажмите, чтобы начать', ended: 'Игра закрыта. Обновите страницу, чтобы запустить её снова.' },
-  ja: { returnTitle: 'タイトルへ戻る', volume: '音量', quickSave: 'クイックセーブ', quickLoad: 'クイックロード', quickSaved: 'セーブしました', albumUnlocked: 'CGをすべて開放しました', launch: 'クリックで開始', ended: 'ゲームを終了しました。再開するにはページを再読み込みしてください。' },
+  en: {
+    returnTitle: 'Return to Title', exitGame: 'Exit Game', resume: 'Resume Game', pause: 'Pause',
+    saveData: 'Save Data', fullScreen: 'Full Screen', jpLine: 'Japanese Line', paceSync: 'Voice Sync', paceClick: 'Click',
+    on: 'On', off: 'Off', exportFile: 'Export Save File', importFile: 'Import Save File',
+    exported: 'Save file written', imported: 'Save file read', badFile: 'Not a save file',
+    quickSaved: 'Quick save made', albumUnlocked: 'All CGs unlocked', pauseHint: 'Right click / Esc: back',
+    launch: 'Click to start', ended: 'The game has been closed. Reload the page to start it again.',
+  },
+  ru: {
+    returnTitle: 'В главное меню', exitGame: 'Выйти из игры', resume: 'Продолжить игру', pause: 'Пауза',
+    saveData: 'Сохранения', fullScreen: 'Полный экран', jpLine: 'Японская строка', paceSync: 'По озвучке', paceClick: 'По клику',
+    on: 'Вкл', off: 'Выкл', exportFile: 'Экспорт сохранений', importFile: 'Импорт сохранений',
+    exported: 'Файл сохранений записан', imported: 'Файл сохранений прочитан', badFile: 'Это не файл сохранений',
+    quickSaved: 'Сохранено', albumUnlocked: 'Все CG открыты', pauseHint: 'ПКМ / Esc: назад',
+    launch: 'Нажмите, чтобы начать', ended: 'Игра закрыта. Обновите страницу, чтобы запустить её снова.',
+  },
+  ja: {
+    returnTitle: 'タイトルへ戻る', exitGame: 'ゲーム終了', resume: 'ゲーム再開', pause: 'ポーズ',
+    saveData: 'セーブデータ', fullScreen: 'フルスクリーン', jpLine: '日本語字幕', paceSync: 'ボイス同期', paceClick: 'クリック送り',
+    on: 'ON', off: 'OFF', exportFile: 'セーブデータ書き出し', importFile: 'セーブデータ読み込み',
+    exported: '書き出しました', imported: '読み込みました', badFile: 'セーブデータではありません',
+    quickSaved: 'セーブしました', albumUnlocked: 'CGをすべて開放しました', pauseHint: '右クリック / Esc：戻る',
+    launch: 'クリックで開始', ended: 'ゲームを終了しました。再開するにはページを再読み込みしてください。',
+  },
 };
+const LANG_ORDER = ['en', 'ru', 'ja'];
+const LANG_NAMES = { en: 'English', ru: 'Русский', ja: '日本語' };
+const CHAPTER_TAGS = { story: 'STORY', adventure: 'ADVENTURE', ending: 'ENDING', se: '2006 SE' };
 
 function t(key) {
   const dict = state.translations?.ui?.[state.lang] || state.translations?.ui?.en || {};
@@ -360,7 +374,7 @@ const vm = new ScriptVM({
     onWaiting() {},
     onScript(stem) {
       state.script = stem;
-      refreshPortMenu();
+      stage.pause.refresh();
     },
     // "Exit Game" of the title menu and of RESET: the program ends
     onExit() {
@@ -406,7 +420,6 @@ async function bootGame() {
   state.ended = false;
   state.script = 'start';
   stageToast.hidden = true;
-  refreshPortMenu();
   await vm.startScript('start', '', true, { boot: true });
 }
 
@@ -425,12 +438,13 @@ function teardown() {
 /** Exit: the original ends at once, without asking. A page can only close itself if a script opened it. */
 function quitGame() {
   if (endMovie) endMovie();
+  stage.pause.abort();
+  pauseHeld = false;
   vm.stop();
   audio.stopAll();
   stage.resetAll();
   state.currentDialogue = null;
   state.ended = true;
-  refreshPortMenu();
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   window.close();
   showToast(t('ended'), 0);
@@ -442,15 +456,13 @@ async function returnToTitle() {
   audio.stopAll();
   state.started = true;
   state.script = 'starmenu';
-  refreshPortMenu();
   await vm.startScript('starmenu', '', false, { boot: true });
 }
 
 function quickSave() {
   if (!inGame() || !vm.script) return;
   localStorage.setItem(STORAGE_QUICK, JSON.stringify({ savedAt: Date.now(), vmState: vm.exportState() }));
-  showToast(t('quickSaved'));
-  refreshPortMenu();
+  stage.pause.note(t('quickSaved'));
 }
 
 async function quickLoad() {
@@ -461,194 +473,197 @@ async function quickLoad() {
   await vm.importState(rec.vmState);
 }
 
-// ---- The window's menu bar ----
+// ---- Full screen ----
 function toggleFullScreen() {
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   else frame.requestFullscreen?.().catch(() => {});
 }
 
-function graphicsCardName() {
-  try {
-    const gl = document.createElement('canvas').getContext('webgl');
-    const ext = gl && gl.getExtension('WEBGL_debug_renderer_info');
-    return (ext && gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) || (gl && gl.getParameter(gl.RENDERER)) || '';
-  } catch {
-    return '';
-  }
-}
+// ---- The pause panel ----
+// The game and its sound stand still while the panel is up, and while the opening movie is watched again
+// from it. Only these two flags say so.
+let pauseHeld = false;
+let movieHeld = false;
+let kickOnResume = false;   // Auto or Skip was switched on: the line on screen moves on when the game does
 
-/** The "Version information" box: the original's texts, with what a browser can say about the display. */
-function openVersionDialog() {
-  $('dlg-version-title').textContent = 'About Girlfriend of Steel Special Edition';
-  const q = state.quality;
-  $('dlg-version-text').textContent = [
-    '   Neon Genesis Evangelion: Girlfriend of Steel Special Edition',
-    'ver 1.0',
-    '',
-    `グラフィックカード：${graphicsCardName()}`,
-    '解像度：1024 x 666',
-    `フォーマット：${window.screen.colorDepth}bit`,
-    'リフレッシュレート：',
-    `イベント テクスチャ サイズ：${QUALITY_NAMES.event[q.event]}`,
-    `フェイス テクスチャ サイズ：${QUALITY_NAMES.faceTexture[q.faceTexture]}`,
-    `フェイスの大きさ：${QUALITY_NAMES.faceScale[q.faceScale]}`,
-  ].join('\n');
-  if (!dlgVersion.open) dlgVersion.showModal();
-}
-
-// ---- The port's menu ----
-function setChecked(el, on) { el.setAttribute('aria-checked', on ? 'true' : 'false'); }
-
-function refreshPortMenu() {
-  const game = inGame();
-  document.querySelectorAll('[data-lang]').forEach((el) => setChecked(el, el.dataset.lang === state.lang));
-  document.querySelectorAll('[data-timing]').forEach((el) => setChecked(el, el.dataset.timing === state.timingMode));
-  setChecked($('pm-show-jp'), state.showJpSub);
-  setChecked($('pm-auto'), vm.autoMode);
-  setChecked($('pm-skip'), vm.skipMode);
-  $('pm-auto').disabled = !game;
-  $('pm-skip').disabled = !game;
-  $('pm-quicksave').disabled = !game;
-  $('pm-quickload').disabled = !loadQuick() || !state.started;
-  $('pm-backlog').disabled = state.backlog.length === 0;
-  $('pm-chapters').disabled = !state.started;
-  $('pm-movie').disabled = !state.started || !state.info?.hasOpeningMovie;
-  $('pm-to-title').disabled = !state.started;
-}
-
-function openPortMenu() {
-  refreshPortMenu();
-  portMenu.hidden = false;
-  portButton.setAttribute('aria-expanded', 'true');
-}
-
-function closePortMenu() {
-  portMenu.hidden = true;
-  portButton.setAttribute('aria-expanded', 'false');
-}
-
-// A dialog of the port pauses the game behind it; the original's own Version box does not.
 function syncPauseState() {
-  const open = Boolean(document.querySelector('dialog.game-dialog[open]'));
-  vm.setPaused(open && vm.running);
+  vm.setPaused((pauseHeld || movieHeld) && vm.running);
 }
 
-function openDialog(dlg) {
-  if (!dlg.open) {
-    dlg.showModal();
-    syncPauseState();
-  }
+const canPause = () => state.started && !state.ended && movieOverlay.hidden;
+
+function openPause() {
+  if (!canPause() || stage.pause.visible) return;
+  pauseHeld = true;
+  kickOnResume = false;
+  syncPauseState();
+  stage.pause.show();
 }
 
-function setupDialogFallbacks() {
-  document.querySelectorAll('dialog.game-dialog').forEach((dialog) => {
-    dialog.addEventListener('close', () => {
-      dialog.returnValue = '';
-      syncPauseState();
-    });
-  });
-
-  if (!('closedBy' in HTMLDialogElement.prototype)) {
-    const outside = (e, dialog) => {
-      const r = dialog.getBoundingClientRect();
-      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
-    };
-    document.querySelectorAll('dialog[closedby="any"]').forEach((dialog) => {
-      let pressedOutside = false;
-      dialog.addEventListener('pointerdown', (e) => { pressedOutside = outside(e, dialog); });
-      dialog.addEventListener('pointerup', (e) => { if (pressedOutside && outside(e, dialog)) dialog.close(); });
-    });
-  }
-
-  if (!CSS.supports('accent-color', 'auto')) {
-    document.querySelectorAll('input[type="range"]').forEach((slider) => {
-      const sync = () => slider.style.setProperty('--progress', `${slider.value}%`);
-      sync();
-      slider.addEventListener('input', sync);
-    });
-  }
+/** The panel slides away and the game goes on when it is gone. */
+function resumeGame() {
+  stage.pause.hide();
 }
 
-function openVolumeDialog() {
-  for (const [key, id] of [['voice', 'voice'], ['bgm', 'bgm'], ['se', 'se']]) {
-    const pct = Math.round(state.volumes[key] * 100);
-    $(`set-vol-${id}`).value = String(pct);
-    $(`out-vol-${id}`).textContent = `${pct}%`;
-  }
-  openDialog(dlgSettings);
+/** The panel goes and the game is let go at once: what follows puts the game somewhere else. */
+function dropPause() {
+  stage.pause.hide();
+  pauseHeld = false;
+  kickOnResume = false;
+  syncPauseState();
 }
 
-function openBacklogDialog() {
-  const list = $('backlog-list');
-  list.innerHTML = '';
-  if (state.backlog.length === 0) {
-    const p = document.createElement('p');
-    p.className = 'dialog-note';
-    p.textContent = t('noLog');
-    list.appendChild(p);
-  } else {
-    for (let i = state.backlog.length - 1; i >= 0; i--) {
-      const item = state.backlog[i];
-      const row = document.createElement('div');
-      row.className = 'backlog-item';
+async function replayMovie() {
+  movieHeld = true;
+  syncPauseState();
+  await playOpeningMovie();
+  movieHeld = false;
+  syncPauseState();
+}
 
-      const head = document.createElement('div');
-      head.className = 'backlog-item-head';
-      head.textContent = localizeSpeaker(item.speaker) || '—';
-      row.appendChild(head);
+async function jumpToChapter(ch) {
+  dropPause();
+  teardown();
+  audio.stopAll();
+  state.started = true;
+  // a chapter opened from the list starts as it would in the middle of a game, lines already shown
+  if (!stage.subtitleSeenH) stage.subtitleSeenH = LINE_BITMAP_H;
+  await vm.startScript(ch.id, ch.label === '0,0' ? '' : ch.label, true);
+}
 
-      if (state.lang === 'ja') {
-        const txt = document.createElement('div');
-        txt.textContent = item.jp;
-        row.appendChild(txt);
-      } else {
-        const im = document.createElement('img');
-        im.loading = 'lazy';
-        im.src = subtitleUrl(item.id);
-        im.alt = item.jp || item.id;
-        row.appendChild(im);
-        if (state.showJpSub && item.jp) {
-          const jp = document.createElement('div');
-          jp.className = 'jp-line';
-          jp.textContent = item.jp;
-          row.appendChild(jp);
-        }
-      }
-      list.appendChild(row);
+function setVolume(key, v) {
+  state.volumes[key] = v;
+  audio.setVolumes({ [key]: v });
+  saveSettings();
+}
+
+// Save files out and in, as one JSON file
+function exportSaves() {
+  const blob = new Blob([JSON.stringify({ saves: loadSaves(), quick: loadQuick(), album: [...state.seen] }, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'gos-se-web-saves.json';
+  a.click();
+  URL.revokeObjectURL(a.href);
+  stage.pause.note(t('exported'));
+}
+
+async function importSaves(file) {
+  try {
+    const parsed = JSON.parse(await file.text());
+    // a file of an earlier version is the save slots alone
+    const saves = parsed && parsed.saves && typeof parsed.saves === 'object' ? parsed.saves : parsed;
+    if (!saves || typeof saves !== 'object') throw new Error('not saves');
+    writeSaves(saves);
+    if (parsed.quick && parsed.quick.vmState) localStorage.setItem(STORAGE_QUICK, JSON.stringify(parsed.quick));
+    if (Array.isArray(parsed.album)) {
+      for (const i of parsed.album) if (Number.isInteger(i) && i >= 0 && i < ALBUM_NAMES.length) state.seen.add(i);
+      persistAlbum();
     }
+    stage.savePanelHeaders(saveHeaders());
+    stage.pause.note(t('imported'));
+  } catch {
+    stage.pause.note(t('badFile'));
   }
-  openDialog(dlgBacklog);
+  stage.pause.refresh();
 }
 
-function openChaptersDialog() {
-  const list = $('chapters-list');
-  list.innerHTML = '';
-  for (const ch of state.info?.chapters || []) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'chapter-btn';
+const upper = (s) => (state.lang === 'ja' ? String(s) : String(s).toLocaleUpperCase(state.lang));
+const onOff = (flag) => upper(t(flag ? 'on' : 'off'));
 
-    const name = document.createElement('span');
-    name.textContent = ch[state.lang] || ch.en;
+/** What the pause panel shows and what its keys and rows do. The panel asks again after every click. */
+const pauseModel = {
+  canOpen: canPause,
+  resume: resumeGame,
+  closed() {
+    if (!pauseHeld) return;
+    pauseHeld = false;
+    syncPauseState();
+    if (kickOnResume) vm.userAdvance();
+    kickOnResume = false;
+  },
+  hint: () => t('pauseHint'),
+  title(page) {
+    const key = { main: 'pause', log: 'backlog', chapters: 'chapters', settings: 'settings', data: 'saveData' }[page];
+    return upper(t(key));
+  },
+  empty: (page) => (page === 'log' ? t('noLog') : ''),
 
-    const tag = document.createElement('span');
-    tag.className = `chapter-tag ${ch.tag}`;
-    tag.textContent = ch.tag === 'se' ? '2006 SE' : ch.tag;
+  // The four lamp keys. Their lettering is the panel's, in English like SAVE, LOAD and RETURN on the save panel.
+  keys() {
+    const game = inGame();
+    return [
+      { text: 'AUTO', lit: vm.autoMode, disabled: !game, act: () => { vm.autoMode = !vm.autoMode; if (vm.autoMode) kickOnResume = true; } },
+      { text: 'SKIP', lit: vm.skipMode, disabled: !game, act: () => { vm.skipMode = !vm.skipMode; if (vm.skipMode) kickOnResume = true; } },
+      { text: 'SAVE', lit: false, disabled: !game || !vm.script, act: quickSave },
+      { text: 'LOAD', lit: false, disabled: !loadQuick(), act: () => { dropPause(); quickLoad(); } },
+    ];
+  },
 
-    btn.append(name, tag);
-    btn.onclick = async () => {
-      dlgChapters.close();
-      teardown();
-      audio.stopAll();
-      state.started = true;
-      // a chapter opened from this list starts as it would in the middle of a game, lines already shown
-      if (!stage.subtitleSeenH) stage.subtitleSeenH = LINE_BITMAP_H;
-      await vm.startScript(ch.id, ch.label === '0,0' ? '' : ch.label, true);
-    };
-    list.appendChild(btn);
-  }
-  openDialog(dlgChapters);
-}
+  rows(page) {
+    if (page === 'log') {
+      return state.backlog.slice().reverse().map((item) => ({
+        label: upper(localizeSpeaker(item.speaker) || '—'),
+        url: state.lang === 'ja' ? null : subtitleUrl(item.id),
+        text: state.lang === 'ja' ? item.jp : '',
+        small: state.lang !== 'ja' && state.showJpSub ? item.jp : '',
+      }));
+    }
+    if (page === 'chapters') {
+      return (state.info?.chapters || []).map((ch) => ({
+        label: ch[state.lang] || ch.en,
+        tag: CHAPTER_TAGS[ch.tag] || String(ch.tag || '').toUpperCase(),
+        act: () => jumpToChapter(ch),
+      }));
+    }
+    if (page === 'settings') {
+      const gauge = (key, label) => ({ label: upper(t(label)), gauge: state.volumes[key], set: (v) => setVolume(key, v) });
+      return [
+        { label: upper(t('language')), value: upper(LANG_NAMES[state.lang]), act: () => applyLanguage(LANG_ORDER[(LANG_ORDER.indexOf(state.lang) + 1) % LANG_ORDER.length]) },
+        {
+          label: upper(t('timingMode')),
+          value: upper(t(state.timingMode === 'sync' ? 'paceSync' : 'paceClick')),
+          act: () => { state.timingMode = state.timingMode === 'sync' ? 'click' : 'sync'; vm.timingMode = state.timingMode; saveSettings(); },
+        },
+        {
+          label: upper(t('jpLine')),
+          value: onOff(state.showJpSub && state.lang !== 'ja'),
+          disabled: state.lang === 'ja',
+          act: () => { state.showJpSub = !state.showJpSub; saveSettings(); renderCurrentDialogue(); },
+        },
+        gauge('voice', 'voiceVolume'),
+        gauge('bgm', 'bgmVolume'),
+        gauge('se', 'seVolume'),
+        { label: upper(t('fullScreen')), value: onOff(Boolean(document.fullscreenElement)), act: toggleFullScreen },
+      ];
+    }
+    if (page === 'data') {
+      return [
+        { label: upper(t('exportFile')), act: exportSaves },
+        { label: upper(t('importFile')), act: () => $('input-import-saves').click() },
+        {
+          label: upper(t('unlockAllAlbum')),
+          disabled: state.seen.size >= ALBUM_NAMES.length,
+          act: () => {
+            for (let i = 0; i < ALBUM_NAMES.length; i++) state.seen.add(i);
+            persistAlbum();
+            stage.pause.note(t('albumUnlocked'));
+          },
+        },
+      ];
+    }
+    return [
+      { label: upper(t('resume')), act: resumeGame },
+      { label: upper(t('backlog')), page: 'log', disabled: state.backlog.length === 0 },
+      { label: upper(t('chapters')), page: 'chapters' },
+      { label: upper(t('settings')), page: 'settings' },
+      { label: upper(t('openingMovie')), disabled: !state.info?.hasOpeningMovie, act: replayMovie },
+      { label: upper(t('saveData')), page: 'data' },
+      { label: upper(t('returnTitle')), disabled: state.script === 'starmenu', act: () => { dropPause(); returnToTitle(); } },
+      { label: upper(t('exitGame')), act: quitGame },
+    ];
+  },
+};
 
 // ---- UI Language Refresh ----
 function applyLanguage(newLang) {
@@ -660,7 +675,7 @@ function applyLanguage(newLang) {
   document.querySelectorAll('[data-i18n]').forEach((el) => {
     el.textContent = t(el.dataset.i18n);
   });
-  refreshPortMenu();
+  stage.pause.refresh();
   renderCurrentDialogue();
   if (state.pendingChoices && stage.menuActive) stage.setMenuLabels(choiceLabels(state.pendingChoices));
 }
@@ -681,143 +696,47 @@ function bindEvents() {
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   canvas.addEventListener('auxclick', (e) => e.preventDefault());
 
-  // The window menu: three commands, as the original's menu bar has them. Exit asks nothing.
-  $('menu-exit').addEventListener('click', () => quitGame());
-  $('menu-fullscreen').addEventListener('click', () => toggleFullScreen());
-  $('menu-version').addEventListener('click', () => openVersionDialog());
-  document.addEventListener('fullscreenchange', () => { stage.fullScreen = Boolean(document.fullscreenElement); });
-  // in full screen the original's strip at the top of the picture has the two commands instead
+  // Full screen. In it the original draws a strip at the top of the picture with two commands, quit and
+  // back to a window; in a window those two are in the pause panel.
+  document.addEventListener('fullscreenchange', () => {
+    stage.fullScreen = Boolean(document.fullscreenElement);
+    stage.pause.refresh();
+  });
   stage.onBarQuit = () => quitGame();
   stage.onBarToggle = () => toggleFullScreen();
 
-  // The port's own menu
-  portButton.addEventListener('click', (e) => {
-    e.stopPropagation();
-    if (portMenu.hidden) openPortMenu(); else closePortMenu();
-  });
-  portMenu.addEventListener('click', (e) => e.stopPropagation());
-  document.addEventListener('click', () => closePortMenu());
-
-  document.querySelectorAll('[data-lang]').forEach((btn) => {
-    btn.addEventListener('click', () => applyLanguage(btn.dataset.lang));
-  });
-  document.querySelectorAll('[data-timing]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      state.timingMode = btn.dataset.timing;
-      vm.timingMode = state.timingMode;
-      saveSettings();
-      refreshPortMenu();
-    });
-  });
-  $('pm-show-jp').addEventListener('click', () => {
-    state.showJpSub = !state.showJpSub;
-    saveSettings();
-    refreshPortMenu();
-    renderCurrentDialogue();
-  });
-  $('pm-auto').addEventListener('click', () => {
-    vm.autoMode = !vm.autoMode;
-    closePortMenu();
-    if (vm.autoMode) vm.userAdvance();
-  });
-  $('pm-skip').addEventListener('click', () => {
-    vm.skipMode = !vm.skipMode;
-    closePortMenu();
-    if (vm.skipMode) vm.userAdvance();
-  });
-  $('pm-quicksave').addEventListener('click', () => { closePortMenu(); quickSave(); });
-  $('pm-quickload').addEventListener('click', () => { closePortMenu(); quickLoad(); });
-  $('pm-volume').addEventListener('click', () => { closePortMenu(); openVolumeDialog(); });
-  $('pm-backlog').addEventListener('click', () => { closePortMenu(); openBacklogDialog(); });
-  $('pm-chapters').addEventListener('click', () => { closePortMenu(); openChaptersDialog(); });
-  $('pm-movie').addEventListener('click', async () => {
-    closePortMenu();
-    // the game and its sound stand still while the movie is watched again
-    vm.setPaused(true);
-    await playOpeningMovie();
-    syncPauseState();
-  });
-  $('pm-to-title').addEventListener('click', () => { closePortMenu(); returnToTitle(); });
-
-  for (const key of ['voice', 'bgm', 'se']) {
-    $(`set-vol-${key}`).addEventListener('input', (e) => {
-      const v = Number(e.target.value) / 100;
-      state.volumes[key] = v;
-      $(`out-vol-${key}`).textContent = `${e.target.value}%`;
-      audio.setVolumes({ [key]: v });
-      saveSettings();
-    });
-  }
-
-  // Save files in and out, as one JSON file
-  $('pm-export').addEventListener('click', () => {
-    closePortMenu();
-    const blob = new Blob([JSON.stringify({ saves: loadSaves(), quick: loadQuick(), album: [...state.seen] }, null, 2)], { type: 'application/json' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = 'gos-se-web-saves.json';
-    a.click();
-    URL.revokeObjectURL(a.href);
-  });
-  $('pm-import').addEventListener('click', () => { closePortMenu(); $('input-import-saves').click(); });
+  // The pause panel: Esc, or the tab that comes down when the pointer is at the top of the window
+  stage.pause.model = pauseModel;
+  stage.onPauseTab = () => openPause();
   $('input-import-saves').addEventListener('change', async (e) => {
     const file = e.target.files?.[0];
-    if (!file) return;
-    try {
-      const parsed = JSON.parse(await file.text());
-      // a file of an earlier version is the save slots alone
-      const saves = parsed && parsed.saves && typeof parsed.saves === 'object' ? parsed.saves : parsed;
-      if (!saves || typeof saves !== 'object') throw new Error('not saves');
-      writeSaves(saves);
-      if (parsed.quick && parsed.quick.vmState) localStorage.setItem(STORAGE_QUICK, JSON.stringify(parsed.quick));
-      if (Array.isArray(parsed.album)) {
-        for (const i of parsed.album) if (Number.isInteger(i) && i >= 0 && i < ALBUM_NAMES.length) state.seen.add(i);
-        persistAlbum();
-      }
-      stage.savePanelHeaders(saveHeaders());
-      refreshPortMenu();
-      showToast('Saves imported');
-    } catch {
-      showToast('Invalid JSON');
-    }
+    if (file) await importSaves(file);
     e.target.value = '';
-  });
-  $('pm-unlock').addEventListener('click', () => {
-    closePortMenu();
-    for (let i = 0; i < ALBUM_NAMES.length; i++) state.seen.add(i);
-    persistAlbum();
-    showToast(t('albumUnlocked'));
   });
 
   // Keys. The original, as installed, takes nothing from the keyboard but Esc (out of full screen), Alt+Enter
-  // and Alt+F4; its menu cannot be reached with Alt. Space / Enter for a click and L for the language are
-  // conveniences of this port.
+  // and Alt+F4. Esc for the pause panel, Space / Enter for a click and L for the language are this port's.
   window.addEventListener('keydown', (e) => {
     if (e.altKey && e.key === 'Enter') {
       e.preventDefault();
       toggleFullScreen();
       return;
     }
-    if (e.key === 'Escape' && !portMenu.hidden) {
-      closePortMenu();
+    if (!movieOverlay.hidden || !state.started || state.ended) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      if (stage.pause.visible) stage.pause.back(); else openPause();
       return;
     }
-    if (!movieOverlay.hidden || !state.started || state.ended) return;
-    if (document.querySelector('dialog[open]')) return;
-    const tag = document.activeElement?.tagName;
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-
     if (e.code === 'Space' || e.code === 'Enter') {
-      if (tag === 'BUTTON') return;
       if (!stage.uiActive) {
         e.preventDefault();
         vm.userAdvance();
       }
     } else if ((e.key === 'l' || e.key === 'L') && !e.ctrlKey && !e.metaKey && !e.altKey) {
-      const order = ['en', 'ru', 'ja'];
-      const next = order[(order.indexOf(state.lang) + 1) % order.length];
+      const next = LANG_ORDER[(LANG_ORDER.indexOf(state.lang) + 1) % LANG_ORDER.length];
       applyLanguage(next);
-      showToast(`Language: ${next.toUpperCase()}`);
+      if (!stage.pause.visible) showToast(LANG_NAMES[next]);
     }
   });
 }
@@ -826,7 +745,6 @@ function bindEvents() {
 async function init() {
   loadSettings();
   loadAlbum();
-  setupDialogFallbacks();
   audio.setVolumes(state.volumes);
   vm.timingMode = state.timingMode;
   vm.setQuality(state.quality);

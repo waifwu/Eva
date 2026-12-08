@@ -1,0 +1,825 @@
+/**
+ * The pause panel. This one is the port's own: the original has no pause. It holds everything the port adds
+ * to the game (language, pacing, Auto and Skip, quick save, the log, the chapter list, sound levels, save
+ * files in and out) and the two commands of the original's window menu, Exit and full screen.
+ *
+ * It is made to look like a panel of the game. The body is the save panel's own picture (savpnl2), slides in
+ * the way that panel does and keeps its RETURN button (savpnl1), which here goes back to the game. The plate
+ * says PAUSE PANEL instead, and where the save panel has its three levers this one has four lamp keys, each a
+ * copy of RETURN's frame with a lamp of its own. The screen shows lists: white lettering, the choice
+ * window's orange bar (select1) on the row under the pointer, and line work in the orange of the save
+ * panel's display.
+ *
+ * It keeps its own time: the stage stops stepping the game while this is up, but steps this.
+ */
+import { PANEL_FRAME } from './panel-save.js';
+
+const FRAME = PANEL_FRAME;
+const W = 800;
+const H = 600;
+
+const ORANGE = '#f39800';
+const ORANGE_DEEP = '#8a4f00';
+const AMBER = '#ffbe3c';
+const WHITE = '#f4f4ec';
+const GREY = '#6a6a62';
+const SCREEN_ALPHA = 234;        // the save panel's own is 204
+const SERIF = '"Times New Roman", Times, "Hiragino Mincho ProN", "Yu Mincho", "MS PMincho", serif';
+
+// Places on the panel, in its own 800 x 600.
+const L = {
+  screen: { x: 54, y: 88, w: 572, h: 457 },
+  head: { x: 72, y: 101, h: 26, titleX: 126, base: 123, ruleY: 134 },
+  list: { x: 74, y: 146, w: 532, rowH: 38, pitch: 43, rows: 8 },
+  log: { pitch: 49, rows: 7 },
+  foot: { ruleY: 499, base: 523 },
+  scroll: { w: 20, gap: 8 },
+  gauge: { x: 250, w: 200, segs: 20, h: 16 },
+  // The save panel's plate: its lettering sits in these columns and rows, and the row above is plain.
+  plate: { x0: 30, x1: 302, y0: 25, y1: 58, from: 22, base: 55, capPx: 41, maxW: 266, left: 35 },
+  // The strip of the panel that holds RETURN's frame, copied upwards four times over the levers.
+  band: { x: 651, y: 446, w: 124, h: 95, firstY: 66, count: 4 },
+  // Inside one copy of that strip: the frame's lettering, the line right of it, the lamp, where a click counts.
+  key: {
+    label: { x: 17, y: 14, w: 55, h: 11, textX: 20, base: 24 },
+    line: { y: 19, h: 3, to: 72 },
+    lamp: { x: 31, y: 42, w: 52, h: 22 },
+    hit: { x: 6, y: 17, w: 113, h: 74 },
+  },
+  ret: { x: 656, y: 448, w: 112, h: 80 },
+  tab: { w: 118, h: 26, right: 14, zone: 46 },
+};
+
+// The choice window's bar (select1): a 59-px band in pieces, as stage.js cuts it.
+const BAR = { h: 59, rows: [59, 118], left: [0, 64], mid: [64, 249], tile: [241, 8], right: [313, 64], lineFrom: 33, lineW: 310, centre: 28 };
+
+function makeCanvas(w, h) {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  return c;
+}
+
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const inside = (r, m) => m.x >= r.x && m.x < r.x + r.w && m.y >= r.y && m.y < r.y + r.h;
+
+export class PausePanel {
+  constructor(host) {
+    this.host = host;
+    this.model = null;       // set by the page: what the keys and the lists hold and do
+    this._art = null;
+    this._artP = null;
+    this._state = 0;         // 0 closed, 1 sliding in, 2 sliding out, 3 open
+    this._frame = 0;
+    this._wantOpen = false;
+    this._page = 'main';
+    this._rows = [];
+    this._keys = [];
+    this._title = '';
+    this._hint = '';
+    this._note = '';
+    this._noteT = 0;
+    this._scroll = 0;
+    this._hover = null;      // { kind, i }
+    this._flash = null;      // { kind, i, t }: the row or key clicked last
+    this._ret = { seq: null, t: 0 };
+    this._leftDown = false;
+    this._drag = null;       // { kind: 'gauge', i } or { kind: 'thumb', y, top }
+    this._wheel = 0;
+    this._lines = new Map(); // url -> picture of a line, for the log
+    this._bars = new Map();
+    this._tabK = 0;          // how far the tab at the top of the window is out, 0..1
+    this._clock = 0;
+    this._ensureArt();
+  }
+
+  // ---------------------------------------------------------------- from the page
+
+  get visible() { return this._state !== 0 || this._wantOpen; }
+  get open() { return this._state === 3; }
+
+  show() {
+    if (this._state === 1 || this._state === 3) return;
+    if (!this._art) {
+      this._wantOpen = true;
+      this._ensureArt().then(() => { if (this._wantOpen) { this._wantOpen = false; this.show(); } });
+      return;
+    }
+    this._page = 'main';
+    this._scroll = 0;
+    this._hover = null;
+    this._flash = null;
+    this._drag = null;
+    this._leftDown = false;
+    this._note = '';
+    this._ret = { seq: null, t: 0 };
+    this.refresh();
+    this._state = 1;
+    this._frame = 0;
+  }
+
+  /** Slides out. The page hears of it through `model.closed` when the panel is gone. */
+  hide() {
+    this._wantOpen = false;
+    this._drag = null;
+    if (this._state === 0 || this._state === 2) return;
+    this._state = 2;
+    this._frame = 0;
+  }
+
+  /** Gone at once (the game was closed). */
+  abort() {
+    this._wantOpen = false;
+    this._state = 0;
+    this._drag = null;
+    this._lines.clear();
+  }
+
+  /** Asks the page again for what the keys and the open list show. */
+  refresh() {
+    const m = this.model;
+    if (!m) return;
+    this._keys = m.keys();
+    this._rows = m.rows(this._page);
+    this._title = m.title(this._page);
+    this._hint = m.hint();
+    this._scroll = clamp(this._scroll, 0, this._maxScroll());
+  }
+
+  /** A line under the lists for a while ("saved", "imported"). */
+  note(text) {
+    this._note = String(text || '');
+    this._noteT = 0;
+  }
+
+  /** Right click or Esc: out of a list into the first one, out of the first one into the game. */
+  back() {
+    if (this._state !== 3) return;
+    if (this._page !== 'main') this._goto('main');
+    else if (this.model) this.model.resume();
+  }
+
+  _goto(page) {
+    this._page = page;
+    this._scroll = 0;
+    this._hover = null;
+    this._flash = null;
+    this._drag = null;
+    this.refresh();
+  }
+
+  // ---------------------------------------------------------------- the pointer
+
+  _mouse() {
+    const m = this.host.mouse;
+    if (m.x < 0 || m.y < 0) return null;
+    return { x: m.x - FRAME.x, y: m.y - this._panelTop() };
+  }
+
+  /** Acts at once, in the click itself: full screen, a file to pick and a file to save need that of a browser. */
+  pointerDown(button) {
+    if (this._state !== 3) return true;
+    if (button === 2) { this.back(); return true; }
+    if (button !== 0) return true;
+    this._leftDown = true;
+    const m = this._mouse();
+    const h = m ? this._hit(m) : null;
+    if (!h) return true;
+    if (h.kind === 'return') {
+      this._ret = { seq: 'press', t: 0 };
+      if (this.model) this.model.resume();
+    } else if (h.kind === 'key') {
+      const k = this._keys[h.i];
+      if (k && !k.disabled) {
+        this._flash = { kind: 'key', i: h.i, t: 0 };
+        k.act();
+        this.refresh();
+      }
+    } else if (h.kind === 'row') {
+      const row = this._rows[h.i];
+      if (!row || row.disabled) return true;
+      if (row.gauge !== undefined) {
+        if (this._gaugeSet(h.i, m, true)) this._drag = { kind: 'gauge', i: h.i };
+        return true;
+      }
+      this._flash = { kind: 'row', i: h.i, t: 0 };
+      if (row.page) this._goto(row.page);
+      else if (row.act) { row.act(); this.refresh(); }
+    } else if (h.kind === 'up') {
+      this._scrollBy(-1);
+    } else if (h.kind === 'down') {
+      this._scrollBy(1);
+    } else if (h.kind === 'thumb') {
+      this._drag = { kind: 'thumb', y: m.y, top: this._scroll };
+    } else if (h.kind === 'track') {
+      this._scrollBy(m.y < this._barGeom().thumb.y ? -this._perPage() : this._perPage());
+    }
+    return true;
+  }
+
+  pointerUp(button) {
+    if (button !== 0) return;
+    this._leftDown = false;
+    this._drag = null;
+  }
+
+  wheel(deltaY) {
+    if (this._state !== 3) return true;
+    if (Math.abs(deltaY) > 1) this._wheel = deltaY > 0 ? 1 : -1;
+    return true;
+  }
+
+  /** True when the pointer is on the tab that hangs from the top of the window. */
+  tabHit() {
+    if (this.visible || this._tabK < 0.6) return false;
+    const m = this.host.mouse;
+    const r = this._tabRect();
+    return m.x >= r.x && m.x < r.x + r.w && m.y >= r.y && m.y < r.y + r.h;
+  }
+
+  _tabRect() {
+    const T = L.tab;
+    return { x: this.host.viewW - T.right - T.w, y: this.host.topInset, w: T.w, h: T.h };
+  }
+
+  // ---------------------------------------------------------------- what is where
+
+  _perPage() { return this._page === 'log' ? L.log.rows : L.list.rows; }
+  _pitch() { return this._page === 'log' ? L.log.pitch : L.list.pitch; }
+  _maxScroll() { return Math.max(0, this._rows.length - this._perPage()); }
+  _scrolls() { return this._rows.length > this._perPage(); }
+
+  _scrollBy(n) {
+    this._scroll = clamp(this._scroll + n, 0, this._maxScroll());
+  }
+
+  /** The row at place `k` of the list on screen. */
+  _rowRect(k) {
+    const w = L.list.w - (this._scrolls() ? L.scroll.w + L.scroll.gap : 0);
+    const pitch = this._pitch();
+    return { x: L.list.x, y: L.list.y + pitch * k, w, h: pitch - 5 };
+  }
+
+  _barGeom() {
+    const S = L.scroll;
+    const x = L.list.x + L.list.w - S.w;
+    const y = L.list.y;
+    const h = L.list.pitch * L.list.rows - 5;
+    const track = { x, y: y + S.w + 3, w: S.w, h: h - 2 * (S.w + 3) };
+    const n = this._rows.length;
+    const th = Math.max(26, Math.round(track.h * this._perPage() / Math.max(n, 1)));
+    const max = this._maxScroll();
+    const ty = track.y + (max ? Math.round((track.h - th) * this._scroll / max) : 0);
+    return {
+      up: { x, y, w: S.w, h: S.w }, down: { x, y: y + h - S.w, w: S.w, h: S.w }, track,
+      thumb: { x, y: ty, w: S.w, h: th },
+    };
+  }
+
+  _keyRect(i, part) {
+    const B = L.band;
+    const p = L.key[part];
+    return { x: B.x + p.x, y: B.firstY + B.h * i + p.y, w: p.w, h: p.h };
+  }
+
+  _gaugeRect(k) {
+    const r = this._rowRect(k);
+    return { x: r.x + L.gauge.x, y: r.y + (r.h - L.gauge.h) / 2, w: L.gauge.w, h: L.gauge.h };
+  }
+
+  _hit(m) {
+    if (inside(L.ret, m)) return { kind: 'return' };
+    for (let i = 0; i < this._keys.length; i++) if (inside(this._keyRect(i, 'hit'), m)) return { kind: 'key', i };
+    if (!inside(L.screen, m)) return null;
+    if (this._scrolls()) {
+      const b = this._barGeom();
+      if (inside(b.up, m)) return { kind: 'up' };
+      if (inside(b.down, m)) return { kind: 'down' };
+      if (inside(b.thumb, m)) return { kind: 'thumb' };
+      if (inside(b.track, m)) return { kind: 'track' };
+    }
+    const n = Math.min(this._perPage(), this._rows.length - this._scroll);
+    for (let k = 0; k < n; k++) if (inside(this._rowRect(k), m)) return { kind: 'row', i: this._scroll + k };
+    return null;
+  }
+
+  /** Sets a gauge row from where the pointer is; a little outside the gauge still counts while dragging. */
+  _gaugeSet(i, m, strict) {
+    const row = this._rows[i];
+    const g = this._gaugeRect(i - this._scroll);
+    if (strict && (m.x < g.x - 10 || m.x > g.x + g.w + 10)) return false;
+    const v = clamp(Math.round(((m.x - g.x) / g.w) * L.gauge.segs) / L.gauge.segs, 0, 1);
+    if (v !== row.gauge) {
+      row.gauge = v;
+      if (row.set) row.set(v);
+    }
+    return true;
+  }
+
+  // ---------------------------------------------------------------- per frame
+
+  step() {
+    this._clock++;
+    // the tab comes down while the pointer is near the top of the window
+    const m = this.host.mouse;
+    const can = !this.visible && this.model && this.model.canOpen();
+    const want = can && m.y >= 0 && m.y < this.host.topInset + L.tab.zone ? 1 : 0;
+    this._tabK = clamp(this._tabK + (want ? 0.2 : -0.2), 0, 1);
+
+    if (this._state === 0) return;
+    if (this._ret.seq) this._ret.t++;
+    if (this._flash && ++this._flash.t > 14) this._flash = null;
+    if (this._note && ++this._noteT > 210) this._note = '';
+
+    if (this._state === 3) {
+      if (this._wheel) { this._scrollBy(this._wheel); this._wheel = 0; }
+      const pm = this._mouse();
+      if (this._drag && this._leftDown && pm) {
+        if (this._drag.kind === 'gauge') this._gaugeSet(this._drag.i, pm, false);
+        else {
+          const b = this._barGeom();
+          const span = b.track.h - b.thumb.h;
+          const max = this._maxScroll();
+          if (span > 0 && max > 0) this._scroll = clamp(this._drag.top + Math.round(((pm.y - this._drag.y) / span) * max), 0, max);
+        }
+      }
+      const h = pm && !this._drag ? this._hit(pm) : null;
+      const wasRet = !!this._hover && this._hover.kind === 'return';
+      const isRet = !!h && h.kind === 'return';
+      if (isRet !== wasRet && this._ret.seq !== 'press') this._ret = { seq: isRet ? 'in' : 'out', t: 0 };
+      this._hover = h;
+    } else {
+      this._wheel = 0;
+    }
+
+    if (this._state === 1 && ++this._frame >= FRAME.openTops.length) { this._state = 3; this._frame = 0; }
+    else if (this._state === 2 && ++this._frame >= FRAME.closeTops.length) {
+      this._state = 0;
+      this._frame = 0;
+      this._lines.clear();
+      if (this.model && this.model.closed) this.model.closed();
+    }
+  }
+
+  _panelTop() {
+    if (this._state === 1) return FRAME.openTops[Math.min(this._frame, FRAME.openTops.length - 1)];
+    if (this._state === 2) return FRAME.closeTops[Math.min(this._frame, FRAME.closeTops.length - 1)];
+    return FRAME.restTop;
+  }
+
+  // ---------------------------------------------------------------- drawing
+
+  paint(ctx) {
+    this._paintTab(ctx);
+    if (this._state === 0 || !this._art) return;
+    const { p1, chassis } = this._art;
+    const top = this._panelTop();
+    const q = (img, sx, sy, r) => this.host.drawQuad(ctx, img, sx, sy, r.w, r.h, FRAME.x + r.x, top + r.y, r.w, r.h);
+    ctx.save();
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+    q(chassis, 0, 0, { x: 0, y: 0, w: W, h: H });
+    if (p1) {
+      // RETURN, as the save panel shows it: the cover lifts while it is pointed at
+      const cells = FRAME.ret.cells;
+      const n = cells.length;
+      const k = Math.floor(this._ret.t / FRAME.hoverFrames);
+      let cell = 0;
+      if (this._ret.seq === 'in') cell = Math.min(k, n - 2);
+      else if (this._ret.seq === 'out') cell = Math.max(n - 2 - k, 0);
+      else if (this._ret.seq === 'press') cell = n - 1;
+      q(p1, cells[cell][0] + FRAME.shift, cells[cell][1], L.ret);
+    }
+    ctx.translate(FRAME.x, top);
+    for (let i = 0; i < this._keys.length; i++) this._paintLamp(ctx, i);
+    ctx.beginPath();
+    ctx.rect(L.screen.x, L.screen.y, L.screen.w, L.screen.h);
+    ctx.clip();
+    this._paintScreen(ctx);
+    ctx.restore();
+  }
+
+  _paintTab(ctx) {
+    if (this._tabK <= 0 || !this._art) return;
+    const r = this._tabRect();
+    const y = r.y - Math.round((1 - this._tabK) * r.h);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(r.x, r.y, r.w, r.h);
+    ctx.clip();
+    ctx.globalAlpha = 1;
+    this.host.drawQuad(ctx, this._art.tab, 0, this.tabHit() ? r.h : 0, r.w, r.h, r.x, y, r.w, r.h);
+    ctx.restore();
+  }
+
+  /** A text on one line at (x, y), narrowed as the plates' lettering is and further when it has to fit. */
+  _text(ctx, s, x, y, { size = 21, color = WHITE, align = 'left', maxW = 0, squeeze = 0.88, weight = 700 } = {}) {
+    ctx.font = `${weight} ${size}px ${SERIF}`;
+    ctx.textBaseline = 'alphabetic';
+    const w = ctx.measureText(s).width;
+    let k = squeeze;
+    if (maxW && w * k > maxW) k = maxW / w;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(k, 1);
+    ctx.textAlign = align;
+    ctx.fillStyle = color;
+    ctx.fillText(s, 0, 0);
+    ctx.restore();
+    return w * k;
+  }
+
+  _paintLamp(ctx, i) {
+    const k = this._keys[i];
+    const r = this._keyRect(i, 'lamp');
+    const hover = this._hover && this._hover.kind === 'key' && this._hover.i === i && !k.disabled;
+    const flash = this._flash && this._flash.kind === 'key' && this._flash.i === i;
+    const lit = k.lit || flash;
+    const g = ctx.createLinearGradient(0, r.y, 0, r.y + r.h);
+    let ink = '#2a281c';
+    if (k.disabled) { g.addColorStop(0, '#5b5a48'); g.addColorStop(1, '#4b4a39'); ink = '#3a392c'; }
+    else if (lit) { g.addColorStop(0, '#f3e174'); g.addColorStop(0.45, '#ffff9c'); g.addColorStop(1, '#d4c45c'); ink = '#17140a'; }
+    else if (hover) { g.addColorStop(0, '#c2bc8c'); g.addColorStop(1, '#aaa268'); }
+    else { g.addColorStop(0, '#96926f'); g.addColorStop(1, '#8f8858'); }
+    ctx.fillStyle = g;
+    ctx.fillRect(r.x, r.y, r.w, r.h);
+    // the housing's shade along the top and the left of the lamp
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+    ctx.fillRect(r.x, r.y, r.w, 1);
+    ctx.fillRect(r.x, r.y, 1, r.h);
+    this._text(ctx, k.text, r.x + r.w / 2 + (flash ? 0.5 : 0), r.y + 17 + (flash ? 0.5 : 0), { size: 16, color: ink, align: 'center', maxW: r.w - 8, squeeze: 0.92 });
+    if (lit && !k.disabled) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const cx = r.x + r.w / 2;
+      const cy = r.y + r.h / 2;
+      const glow = ctx.createRadialGradient(cx, cy, 4, cx, cy, 44);
+      glow.addColorStop(0, 'rgba(255, 236, 130, 0.30)');
+      glow.addColorStop(1, 'rgba(255, 236, 130, 0)');
+      ctx.fillStyle = glow;
+      ctx.fillRect(cx - 46, cy - 30, 92, 60);
+      ctx.restore();
+    }
+  }
+
+  _paintScreen(ctx) {
+    const S = L.screen;
+    ctx.drawImage(this._art.grid, S.x, S.y);
+
+    // head: warning stripes, the list's name, a rule
+    const Hd = L.head;
+    ctx.drawImage(this._art.stripes, Hd.x, Hd.y);
+    this._text(ctx, this._title, Hd.titleX, Hd.base, { size: 27, squeeze: 0.8, maxW: 300 });
+    this._text(ctx, 'GAME SUSPENDED', S.x + S.w - 20, Hd.base - 9, { size: 12, color: ORANGE, align: 'right', squeeze: 1 });
+    if (Math.floor(this._clock / 36) % 2 === 0) {
+      ctx.fillStyle = ORANGE;
+      ctx.fillRect(S.x + S.w - 20 - 112, Hd.base + 1 - 9, 108, 2);
+    }
+    this._text(ctx, 'IRON MAIDEN  SPECIAL EDITION', S.x + S.w - 20, Hd.base + 6, { size: 9, color: ORANGE_DEEP, align: 'right', squeeze: 1 });
+    ctx.fillStyle = ORANGE;
+    ctx.fillRect(Hd.x, Hd.ruleY, S.x + S.w - 20 - Hd.x, 2);
+    ctx.fillRect(Hd.x, Hd.ruleY + 4, 96, 1);
+
+    // foot: a rule, what the buttons do, the last thing that happened
+    const F = L.foot;
+    ctx.fillStyle = ORANGE_DEEP;
+    ctx.fillRect(Hd.x, F.ruleY, S.x + S.w - 20 - Hd.x, 1);
+    const hintW = this._text(ctx, this._hint, Hd.x, F.base, { size: 13, color: ORANGE, squeeze: 0.95, weight: 400, maxW: 250 });
+    if (this._note) {
+      this._text(ctx, this._note, S.x + S.w - 20, F.base, { size: 15, color: AMBER, align: 'right', maxW: S.w - 60 - hintW });
+    }
+
+    const n = Math.min(this._perPage(), this._rows.length - this._scroll);
+    if (!this._rows.length && this.model) {
+      this._text(ctx, this.model.empty(this._page), L.list.x + 16, L.list.y + 28, { size: 18, color: GREY });
+    }
+    for (let k = 0; k < n; k++) this._paintRow(ctx, k, this._rows[this._scroll + k]);
+    if (this._scrolls()) this._paintScroll(ctx);
+  }
+
+  _paintRow(ctx, k, row) {
+    const i = this._scroll + k;
+    const r = this._rowRect(k);
+    const hover = this._hover && this._hover.kind === 'row' && this._hover.i === i && !row.disabled;
+    const flash = this._flash && this._flash.kind === 'row' && this._flash.i === i;
+    const ink = row.disabled ? GREY : WHITE;
+    const mid = r.y + r.h / 2;
+
+    if (this._page === 'log') {
+      // a line of the log: who speaks, then the line's own picture, smaller
+      ctx.fillStyle = ORANGE_DEEP;
+      ctx.fillRect(r.x, r.y + r.h + 2, r.w, 1);
+      ctx.fillStyle = ORANGE;
+      ctx.fillRect(r.x, r.y + 3, 3, 12);
+      let x = r.x + 10 + this._text(ctx, row.label, r.x + 10, r.y + 14, { size: 14, color: ORANGE, maxW: 170 });
+      if (row.small) this._text(ctx, row.small, x + 12, r.y + 14, { size: 12, color: GREY, weight: 400, squeeze: 1, maxW: r.w - (x + 22 - r.x) });
+      if (row.url) {
+        const img = this._line(row.url);
+        if (img) {
+          const s = Math.min(26 / img.height, (r.w - 14) / img.width);
+          ctx.drawImage(img, r.x + 8, r.y + 17, img.width * s, img.height * s);
+        }
+      } else if (row.text) {
+        this._text(ctx, row.text, r.x + 10, r.y + 37, { size: 18, weight: 400, squeeze: 1, maxW: r.w - 16 });
+      }
+      return;
+    }
+
+    let rightEdge = r.x + r.w - 16;
+    if (row.page) {
+      // a list behind this row
+      ctx.fillStyle = row.disabled ? GREY : ORANGE;
+      ctx.beginPath();
+      ctx.moveTo(rightEdge, mid);
+      ctx.lineTo(rightEdge - 9, mid - 6);
+      ctx.lineTo(rightEdge - 9, mid + 6);
+      ctx.fill();
+      rightEdge -= 18;
+    }
+    if (row.tag) {
+      ctx.font = `700 11px ${SERIF}`;
+      const tw = Math.ceil(ctx.measureText(row.tag).width) + 12;
+      ctx.strokeStyle = row.tagColor || ORANGE;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(rightEdge - tw + 0.5, mid - 8.5, tw, 17);
+      this._text(ctx, row.tag, rightEdge - tw / 2, mid + 4, { size: 11, color: row.tagColor || ORANGE, align: 'center', squeeze: 1 });
+      rightEdge -= tw + 10;
+    }
+    if (row.value !== undefined) {
+      const vw = this._text(ctx, row.value, rightEdge, mid + 7, { size: 19, color: row.disabled ? GREY : AMBER, align: 'right', maxW: 250 });
+      rightEdge -= vw + 14;
+    }
+    let labelMax = rightEdge - (r.x + 16);
+    if (row.gauge !== undefined) {
+      const g = this._gaugeRect(k);
+      const G = L.gauge;
+      const on = Math.round(row.gauge * G.segs);
+      const sw = g.w / G.segs;
+      for (let s = 0; s < G.segs; s++) {
+        ctx.fillStyle = s < on ? ORANGE : '#3a2200';
+        ctx.beginPath();
+        ctx.moveTo(g.x + s * sw + 4, g.y);
+        ctx.lineTo(g.x + s * sw + sw + 1, g.y);
+        ctx.lineTo(g.x + s * sw + sw - 3, g.y + g.h);
+        ctx.lineTo(g.x + s * sw, g.y + g.h);
+        ctx.fill();
+      }
+      this._text(ctx, String(Math.round(row.gauge * 100)), r.x + r.w - 16, mid + 7, { size: 19, color: AMBER, align: 'right' });
+      labelMax = g.x - 12 - (r.x + 16);
+    }
+    this._text(ctx, row.label, r.x + 16, mid + 7, { size: 21, color: ink, maxW: labelMax });
+
+    if (hover || flash) {
+      const bar = this._bar(flash && Math.floor(this._flash.t / 5) % 2 === 0 ? 1 : 0, r.w);
+      const lineW = bar.width - (BAR.left[1] + BAR.mid[1] + BAR.right[1]) + BAR.lineW;
+      this.host.drawQuad(ctx, bar, 0, 0, bar.width, BAR.h, r.x + (r.w - lineW) / 2 - BAR.lineFrom, Math.round(mid) - BAR.centre, bar.width, BAR.h);
+    }
+  }
+
+  _paintScroll(ctx) {
+    const b = this._barGeom();
+    const over = (kind) => this._hover && this._hover.kind === kind;
+    ctx.lineWidth = 1;
+    for (const [kind, r, dir] of [['up', b.up, -1], ['down', b.down, 1]]) {
+      const live = dir < 0 ? this._scroll > 0 : this._scroll < this._maxScroll();
+      const c = live ? (over(kind) ? AMBER : ORANGE) : ORANGE_DEEP;
+      ctx.strokeStyle = c;
+      ctx.strokeRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1);
+      ctx.fillStyle = c;
+      ctx.beginPath();
+      const cx = r.x + r.w / 2;
+      const cy = r.y + r.h / 2;
+      ctx.moveTo(cx, cy + dir * 6);
+      ctx.lineTo(cx - 6, cy - dir * 5);
+      ctx.lineTo(cx + 6, cy - dir * 5);
+      ctx.fill();
+    }
+    ctx.strokeStyle = ORANGE_DEEP;
+    ctx.strokeRect(b.track.x + 0.5, b.track.y + 0.5, b.track.w - 1, b.track.h - 1);
+    const t = b.thumb;
+    ctx.fillStyle = over('thumb') || (this._drag && this._drag.kind === 'thumb') ? AMBER : ORANGE;
+    ctx.fillRect(t.x + 2, t.y + 2, t.w - 4, t.h - 4);
+    ctx.fillStyle = '#000';
+    for (let y = t.y + 6; y < t.y + t.h - 5; y += 4) ctx.fillRect(t.x + 5, y, t.w - 10, 1);
+  }
+
+  /** The picture of a line of the log, asked for when first shown. */
+  _line(url) {
+    const have = this._lines.get(url);
+    if (have !== undefined) return have;
+    this._lines.set(url, null);
+    Promise.resolve(this.host.loadLine(url)).then((img) => { if (this._lines.has(url)) this._lines.set(url, img || null); }).catch(() => {});
+    return null;
+  }
+
+  /** The choice window's bar, long enough for a row `w` wide: 0 the plain one, 1 the one with arrows. */
+  _bar(which, w) {
+    const tiles = Math.max(0, Math.round((w - BAR.lineW) / BAR.tile[1]));
+    const key = `${which}:${tiles}`;
+    let c = this._bars.get(key);
+    if (c) return c;
+    c = makeCanvas(BAR.left[1] + BAR.mid[1] + tiles * BAR.tile[1] + BAR.right[1], BAR.h);
+    const g = c.getContext('2d');
+    let at = 0;
+    for (const [sx, sw] of [BAR.left, BAR.mid, ...Array(tiles).fill(BAR.tile), BAR.right]) {
+      g.drawImage(this._art.sel, sx, BAR.rows[which], sw, BAR.h, at, 0, sw, BAR.h);
+      at += sw;
+    }
+    this._bars.set(key, c);
+    return c;
+  }
+
+  // ---------------------------------------------------------------- art
+
+  _ensureArt() {
+    if (this._artP) return this._artP;
+    const p = (async () => {
+      const load = (name) => Promise.resolve().then(() => this.host.loadArt(name)).catch(() => null);
+      const [p1, p2, sel] = await Promise.all([load('savpnl1'), load('savpnl2'), load('select1')]);
+      if (!p2 || !sel) { this._artP = null; return null; }
+      if (document.fonts && document.fonts.load) await document.fonts.load(`700 20px ${SERIF}`).catch(() => {});
+      const chassis = this._makeChassis(p2);
+      this._art = { p1, sel, chassis, tab: this._makeTab(chassis), grid: this._makeGrid(), stripes: this._makeStripes() };
+      return this._art;
+    })();
+    this._artP = p;
+    return p;
+  }
+
+  /**
+   * The save panel's picture turned into this panel's: PAUSE PANEL on the plate, and RETURN's frame four
+   * more times where the levers were, each with a name of its own.
+   */
+  _makeChassis(p2) {
+    const c = makeCanvas(W, H);
+    const g = c.getContext('2d', { willReadFrequently: true });
+    g.drawImage(p2, FRAME.shift, 0, W, H, 0, 0, W, H);
+
+    // the inside of the screen lets the game show through, as in the save panel, but less: there are
+    // lists to read here, and a face or a line of the game behind them gets in the way
+    const D = FRAME.dim;
+    const d = g.getImageData(D.x - FRAME.shift, D.y, D.w, D.h);
+    for (let i = 3; i < d.data.length; i += 4) d.data[i] = SCREEN_ALPHA;
+    g.putImageData(d, D.x - FRAME.shift, D.y);
+
+    // the plate: its lettering goes, every column taking the colour it has just above the letters
+    const P = L.plate;
+    const plain = g.getImageData(P.x0, P.from, P.x1 - P.x0, 1);
+    for (let y = P.y0; y < P.y1; y++) g.putImageData(plain, P.x0, y);
+    g.font = `700 ${P.capPx}px ${SERIF}`;
+    g.textBaseline = 'alphabetic';
+    const name = 'PAUSE PANEL';
+    const k = Math.min(1, P.maxW / g.measureText(name).width);
+    g.save();
+    g.translate(P.left, P.base);
+    g.scale(k, 1);
+    g.fillStyle = 'rgba(252, 251, 228, 0.95)';   // the light edge the engraved letters have
+    g.fillText(name, 1.2, 1);
+    g.fillStyle = '#6b695b';
+    g.fillText(name, 0, 0);
+    g.restore();
+
+    // the lamp keys: RETURN's strip of the panel, metal and frame and all, copied over the levers
+    const B = L.band;
+    const strip = g.getImageData(B.x, B.y, B.w, B.h);
+    const K = L.key;
+    const names = ['AUTO', 'SKIP', 'Q.SAVE', 'Q.LOAD'];
+    for (let i = 0; i < B.count; i++) {
+      const y = B.firstY + B.h * i;
+      g.putImageData(strip, B.x, y);
+      // RETURN's lettering goes: each row takes the metal's colour from the strip's clean left edge
+      for (let r = 0; r < K.label.h; r++) {
+        const px = g.getImageData(B.x + 2, y + K.label.y + r, 1, 1).data;
+        g.fillStyle = `rgb(${px[0]}, ${px[1]}, ${px[2]})`;
+        g.fillRect(B.x + K.label.x, y + K.label.y + r, K.label.w, 1);
+      }
+      g.font = `700 10.5px ${SERIF}`;
+      g.fillStyle = '#d6d9dd';
+      if ('letterSpacing' in g) g.letterSpacing = '0.6px';
+      g.fillText(names[i], B.x + K.label.textX, y + K.label.base);
+      const end = B.x + K.label.textX + Math.ceil(g.measureText(names[i]).width) + 3;
+      if ('letterSpacing' in g) g.letterSpacing = '0px';
+      // the frame's top line runs on from the name
+      g.fillStyle = '#d2d5d9';
+      g.fillRect(end, y + K.line.y, B.x + K.line.to - end, K.line.h);
+    }
+    return c;
+  }
+
+  /** The tab that hangs from the top of the window, cut from the panel's own metal; lit when pointed at. */
+  _makeTab(chassis) {
+    const T = L.tab;
+    const c = makeCanvas(T.w, T.h * 2);
+    const g = c.getContext('2d');
+    const src = chassis.getContext('2d').getImageData(120, 560, 1, 16).data;   // the bottom rail's rows
+    for (let v = 0; v < 2; v++) {
+      const oy = v * T.h;
+      g.save();
+      g.translate(0, oy);
+      g.beginPath();
+      g.moveTo(0, 0);
+      g.lineTo(T.w, 0);
+      g.lineTo(T.w, T.h - 8);
+      g.lineTo(T.w - 8, T.h);
+      g.lineTo(8, T.h);
+      g.lineTo(0, T.h - 8);
+      g.closePath();
+      g.save();
+      g.clip();
+      for (let y = 0; y < T.h; y++) {
+        const i = (y % 16) * 4;
+        g.fillStyle = `rgb(${src[i]}, ${src[i + 1]}, ${src[i + 2]})`;
+        g.fillRect(0, y, T.w, 1);
+      }
+      g.restore();
+      g.lineWidth = 2;
+      g.strokeStyle = '#20241c';
+      g.stroke();
+      g.lineWidth = 1;
+      g.strokeStyle = 'rgba(214, 222, 196, 0.5)';
+      g.beginPath();
+      g.moveTo(2.5, 0);
+      g.lineTo(2.5, T.h - 9);
+      g.stroke();
+      for (const x of [11, T.w - 11]) {
+        g.fillStyle = '#2c3126';
+        g.beginPath();
+        g.arc(x, 9, 3, 0, Math.PI * 2);
+        g.fill();
+        g.fillStyle = '#9aa38c';
+        g.beginPath();
+        g.arc(x - 0.6, 8.4, 1.5, 0, Math.PI * 2);
+        g.fill();
+      }
+      g.font = `700 13px ${SERIF}`;
+      g.textAlign = 'center';
+      g.textBaseline = 'alphabetic';
+      if ('letterSpacing' in g) g.letterSpacing = '2px';
+      g.fillStyle = 'rgba(30, 34, 26, 0.9)';
+      g.fillText('PAUSE', T.w / 2 + 1.5, 18);
+      g.fillStyle = v ? '#fff6a8' : '#e4e6d4';
+      g.fillText('PAUSE', T.w / 2 + 1, 17);
+      if ('letterSpacing' in g) g.letterSpacing = '0px';
+      g.restore();
+    }
+    return c;
+  }
+
+  /** What lies behind the lists: a faint honeycomb and brackets in the corners. */
+  _makeGrid() {
+    const S = L.screen;
+    const c = makeCanvas(S.w, S.h);
+    const g = c.getContext('2d');
+    g.strokeStyle = 'rgba(243, 152, 0, 0.07)';
+    g.lineWidth = 1;
+    const R = 22;
+    const dx = R * 1.5;
+    const dy = R * Math.sqrt(3);
+    for (let col = -1; col * dx < S.w + R; col++) {
+      for (let row = -1; row * dy < S.h + dy; row++) {
+        const cx = col * dx;
+        const cy = row * dy + (col & 1 ? dy / 2 : 0);
+        g.beginPath();
+        for (let a = 0; a < 6; a++) {
+          const t = (Math.PI / 3) * a;
+          const x = cx + R * Math.cos(t);
+          const y = cy + R * Math.sin(t);
+          if (a) g.lineTo(x, y); else g.moveTo(x, y);
+        }
+        g.closePath();
+        g.stroke();
+      }
+    }
+    g.strokeStyle = 'rgba(243, 152, 0, 0.55)';
+    g.lineWidth = 2;
+    const m = 9;
+    const a = 16;
+    for (const [x, y, sx, sy] of [[m, m, 1, 1], [S.w - m, m, -1, 1], [m, S.h - m, 1, -1], [S.w - m, S.h - m, -1, -1]]) {
+      g.beginPath();
+      g.moveTo(x + sx * a, y);
+      g.lineTo(x, y);
+      g.lineTo(x, y + sy * a);
+      g.stroke();
+    }
+    return c;
+  }
+
+  _makeStripes() {
+    const Hd = L.head;
+    const w = 44;
+    const c = makeCanvas(w, Hd.h);
+    const g = c.getContext('2d');
+    g.fillStyle = ORANGE;
+    g.fillRect(0, 0, w, Hd.h);
+    g.fillStyle = '#000';
+    for (let x = -Hd.h; x < w + Hd.h; x += 14) {
+      g.beginPath();
+      g.moveTo(x, Hd.h);
+      g.lineTo(x + 7, Hd.h);
+      g.lineTo(x + 7 + Hd.h * 0.6, 0);
+      g.lineTo(x + Hd.h * 0.6, 0);
+      g.fill();
+    }
+    return c;
+  }
+}

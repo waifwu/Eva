@@ -16,6 +16,7 @@ import { camera, layerWorld, LOGO_AT, BG03_NAMES } from './title-layers.js';
 import { Select02 } from './panel-select02.js';
 import { SavePanel } from './panel-save.js';
 import { AlbumPanel } from './panel-album.js';
+import { PausePanel } from './panel-pause.js';
 
 const MAX_STEPS_PER_PAINT = 18;  // a quarter of a second of catching up, then time is dropped
 const BITMAP_CACHE = 96;
@@ -120,6 +121,16 @@ export class StageRenderer extends StageCore {
     this.select02 = new Select02(host);
     this.savePanel = new SavePanel(host);
     this.album = new AlbumPanel(host);
+    // the port's pause panel: it is stepped while the game stands still, and drawn over everything
+    this.pause = new PausePanel({
+      loadArt: host.loadArt,
+      drawQuad: host.drawQuad,
+      loadLine: (url) => stage._fetchBitmap(url).then((b) => (b ? b.img : null)),
+      get mouse() { return stage._mouse; },
+      get topInset() { return stage.fullScreen ? 20 : 0; },   // under the full screen's strip
+      viewW: VIEW_W,
+    });
+    this.onPauseTab = null;
     this._busy = { save: false, album: false };
     this.onFsystem = (n) => this._fsystemUi(n);
 
@@ -296,6 +307,11 @@ export class StageRenderer extends StageCore {
       else if (this._mouse.x > 842 && this.onBarToggle) this.onBarToggle();
       return true;
     }
+    if (this.pause.visible) { this.pause.pointerDown(b); return true; }
+    if (b === 0 && this.pause.tabHit()) {
+      if (this.onPauseTab) this.onPauseTab();
+      return true;
+    }
     if (b !== 0 && b !== 2) {
       // the middle button means something to the album's picture view only
       if (this._busy.album || this.album.previewing) this.album.pointerDown(b);
@@ -314,6 +330,7 @@ export class StageRenderer extends StageCore {
 
   pointerUp(ev) {
     const b = ev.button;
+    this.pause.pointerUp(b);
     if (this._busy.album) this.album.pointerUp(b);
     // the panel must hear of every release while it is up, or a held scroll bar never lets go
     if (this.savePanel.visible) this.savePanel.pointerUp(b);
@@ -321,6 +338,7 @@ export class StageRenderer extends StageCore {
 
   /** The wheel scrolls the save list and zooms the album's picture; nothing else uses it. */
   wheel(ev) {
+    if (this.pause.visible) return this.pause.wheel(ev.deltaY) !== false;
     if (this.menu || this.select02.active) return false;
     if (this._busy.album || this.album.previewing) return this.album.wheel(ev.deltaY) !== false;
     if (this._busy.save) return this.savePanel.wheel(ev.deltaY) !== false;
@@ -329,7 +347,7 @@ export class StageRenderer extends StageCore {
 
   /** True while a menu or a panel of the game is waiting for the pointer. */
   get uiActive() {
-    return !!this.menu || this.select02.active || this._busy.album || this._busy.save || this.cmndActive;
+    return this.pause.visible || !!this.menu || this.select02.active || this._busy.album || this._busy.save || this.cmndActive;
   }
 
   _barHit() {
@@ -720,21 +738,22 @@ export class StageRenderer extends StageCore {
     let dt = now - this._last;
     this._last = now;
     if (dt > 250) dt = 250;
-    if (!this.paused) {
-      this._acc += dt;
-      let n = 0;
-      while (this._acc >= FRAME_MS && n < MAX_STEPS_PER_PAINT) {
+    this._acc += dt;
+    let n = 0;
+    while (this._acc >= FRAME_MS && n < MAX_STEPS_PER_PAINT) {
+      if (!this.paused) {
         this.step();
         this._cmndStep();
         this.savePanel.step();
         this.album.step();
         this._menuStep();
         this.select02.step();
-        this._acc -= FRAME_MS;
-        n++;
       }
-      if (n === MAX_STEPS_PER_PAINT) this._acc = 0;
+      this.pause.step();   // the pause panel is what runs while the game stands still
+      this._acc -= FRAME_MS;
+      n++;
     }
+    if (n === MAX_STEPS_PER_PAINT) this._acc = 0;
     this._paint(now);
   }
 
@@ -780,6 +799,7 @@ export class StageRenderer extends StageCore {
     this.select02.paint(ctx);
     this._paintFaces(ctx);
     this._paintSubtitle(ctx);
+    this.pause.paint(ctx);
     this._paintBar(ctx);
   }
 

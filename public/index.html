@@ -10,45 +10,9 @@
   <div id="app" class="app-shell">
     <main class="viewport-frame" aria-label="Game Window">
       <div class="stage-wrapper">
-      <!-- The game's window: its menu bar, then the 1024x666 client area the game draws in -->
+      <!-- The game's window: the 1024x666 client area the game draws in. The original's window also has a
+           menu bar; here what it held is in the pause panel, drawn on the canvas like the game's own panels. -->
       <div id="game-window" class="game-window">
-        <!-- The window menu of the original, as Windows draws it: three entries. The fourth, set apart at
-             the right, is not the original's: it holds what only this port has. -->
-        <div id="menubar" class="win-menubar" role="menubar" aria-label="Window menu">
-          <button type="button" class="win-menu-item" role="menuitem" id="menu-exit">Exit(<u>X</u>)</button>
-          <button type="button" class="win-menu-item" role="menuitem" id="menu-fullscreen">フルスクリーン切り替え(ALT+ENTER)</button>
-          <button type="button" class="win-menu-item" role="menuitem" id="menu-version">Version information(<u>A</u>)</button>
-          <span class="win-menu-gap"></span>
-          <button type="button" class="win-menu-item win-menu-port" role="menuitem" id="menu-port" aria-haspopup="true" aria-expanded="false" aria-controls="port-menu">Web port</button>
-          <div id="port-menu" class="win-popup" role="menu" hidden>
-            <div class="win-popup-head" data-i18n="language">Language</div>
-            <button type="button" class="win-popup-item" role="menuitemradio" data-lang="en">English</button>
-            <button type="button" class="win-popup-item" role="menuitemradio" data-lang="ru">Русский</button>
-            <button type="button" class="win-popup-item" role="menuitemradio" data-lang="ja">日本語</button>
-            <div class="win-popup-sep"></div>
-            <div class="win-popup-head" data-i18n="timingMode">Dialogue Pacing</div>
-            <button type="button" class="win-popup-item" role="menuitemradio" data-timing="sync" data-i18n="timingSync">Anime Voice-Sync (Original)</button>
-            <button type="button" class="win-popup-item" role="menuitemradio" data-timing="click" data-i18n="timingClick">Click-to-Advance</button>
-            <button type="button" class="win-popup-item" role="menuitemcheckbox" id="pm-show-jp" data-i18n="showJpSub">Show Japanese below subtitles</button>
-            <div class="win-popup-sep"></div>
-            <button type="button" class="win-popup-item" role="menuitemcheckbox" id="pm-auto" data-i18n="auto">Auto</button>
-            <button type="button" class="win-popup-item" role="menuitemcheckbox" id="pm-skip" data-i18n="skip">Skip</button>
-            <div class="win-popup-sep"></div>
-            <button type="button" class="win-popup-item" role="menuitem" id="pm-quicksave" data-i18n="quickSave">Quick Save</button>
-            <button type="button" class="win-popup-item" role="menuitem" id="pm-quickload" data-i18n="quickLoad">Quick Load</button>
-            <button type="button" class="win-popup-item" role="menuitem" id="pm-volume" data-i18n="volume">Volume</button>
-            <button type="button" class="win-popup-item" role="menuitem" id="pm-backlog" data-i18n="backlog">Log</button>
-            <button type="button" class="win-popup-item" role="menuitem" id="pm-chapters" data-i18n="chapters">Chapters</button>
-            <button type="button" class="win-popup-item" role="menuitem" id="pm-movie" data-i18n="openingMovie">Opening Movie</button>
-            <button type="button" class="win-popup-item" role="menuitem" id="pm-to-title" data-i18n="returnTitle">Return to Title</button>
-            <div class="win-popup-sep"></div>
-            <button type="button" class="win-popup-item" role="menuitem" id="pm-export" data-i18n="exportSaves">Export JSON</button>
-            <button type="button" class="win-popup-item" role="menuitem" id="pm-import" data-i18n="importSaves">Import JSON</button>
-            <button type="button" class="win-popup-item" role="menuitem" id="pm-unlock" data-i18n="unlockAllAlbum">Unlock All CGs</button>
-            <input type="file" id="input-import-saves" accept="application/json" hidden>
-          </div>
-        </div>
-
         <div id="stage-container" class="stage-container">
           <canvas id="stage-canvas" width="1024" height="666"></canvas>
 
@@ -60,7 +24,7 @@
           <!-- A browser lets a page make sound only after a click: that click launches the game -->
           <button type="button" id="launch-overlay" class="launch-overlay" hidden data-i18n="launch">Click to start</button>
 
-          <!-- Toast notification (port options only) -->
+          <!-- A short notice from the port (language switched with L, the game closed) -->
           <div id="stage-toast" class="stage-toast" role="status" aria-live="polite" hidden></div>
         </div>
       </div>
@@ -68,58 +32,8 @@
     </main>
   </div>
 
-  <!-- "Version information" box of the original (dialog resource 104) -->
-  <dialog id="dlg-version" class="win-dialog" aria-labelledby="dlg-version-title">
-    <div class="win-dialog-title" id="dlg-version-title"></div>
-    <div class="win-dialog-body">
-      <div id="dlg-version-text" class="win-dialog-text"></div>
-      <form method="dialog"><button type="submit" class="win-button" autofocus>OK</button></form>
-    </div>
-  </dialog>
-
-  <!-- Volume (port option) -->
-  <dialog id="dlg-settings" class="game-dialog dialog-narrow" closedby="any" aria-labelledby="dlg-settings-title">
-    <div class="dialog-header">
-      <h1 id="dlg-settings-title" data-i18n="volume">Volume</h1>
-      <form method="dialog"><button type="submit" class="close-btn" aria-label="Close">✕</button></form>
-    </div>
-    <div class="settings-body">
-      <div class="setting-row">
-        <label for="set-vol-voice"><span data-i18n="voiceVolume">Voice Volume</span> <output id="out-vol-voice">90%</output></label>
-        <input type="range" id="set-vol-voice" min="0" max="100" value="90">
-      </div>
-
-      <div class="setting-row">
-        <label for="set-vol-bgm"><span data-i18n="bgmVolume">BGM Volume</span> <output id="out-vol-bgm">55%</output></label>
-        <input type="range" id="set-vol-bgm" min="0" max="100" value="55">
-      </div>
-
-      <div class="setting-row">
-        <label for="set-vol-se"><span data-i18n="seVolume">SE Volume</span> <output id="out-vol-se">75%</output></label>
-        <input type="range" id="set-vol-se" min="0" max="100" value="75">
-      </div>
-
-    </div>
-  </dialog>
-
-  <!-- Backlog Modal -->
-  <dialog id="dlg-backlog" class="game-dialog" closedby="any" aria-labelledby="dlg-backlog-title">
-    <div class="dialog-header">
-      <h1 id="dlg-backlog-title" data-i18n="backlog">Dialogue Log</h1>
-      <form method="dialog"><button type="submit" class="close-btn" aria-label="Close">✕</button></form>
-    </div>
-    <div id="backlog-list" class="backlog-list"></div>
-  </dialog>
-
-  <!-- Chapters Modal -->
-  <dialog id="dlg-chapters" class="game-dialog" closedby="any" aria-labelledby="dlg-chapters-title">
-    <div class="dialog-header">
-      <h1 id="dlg-chapters-title" data-i18n="chapters">Chapters</h1>
-      <form method="dialog"><button type="submit" class="close-btn" aria-label="Close">✕</button></form>
-    </div>
-    <p class="dialog-note" data-i18n="chaptersNote">Jump directly to story chapters, 2006 Special Edition bonus scenes, or any of the 4 endings.</p>
-    <div id="chapters-list" class="chapters-list"></div>
-  </dialog>
+  <!-- the file picker behind "Import Save File" of the pause panel -->
+  <input type="file" id="input-import-saves" accept="application/json" hidden>
 
   <script type="module" src="/js/main.js"></script>
 </body>
