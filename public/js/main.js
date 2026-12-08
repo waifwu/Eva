@@ -31,6 +31,7 @@ const state = {
   lang: 'en', // 'en' | 'ru' | 'ja'
   timingMode: 'sync', // 'sync' | 'click'
   showJpSub: false,
+  wide: true,            // the port's wide layout: the picture enlarged, the line on it
   volumes: { voice: 1, bgm: 1, se: 1 }, // the original plays every channel at full level
   quality: { event: 2, faceTexture: 0, faceScale: 2 },
   info: null,
@@ -48,6 +49,7 @@ const state = {
 // ---- DOM References ----
 const $ = (id) => document.getElementById(id);
 const canvas = $('stage-canvas');
+const stageFrame = $('stage-container');
 const frame = document.querySelector('.viewport-frame');
 const movieOverlay = $('movie-overlay');
 const openingVideo = $('opening-video');
@@ -55,7 +57,7 @@ const launchOverlay = $('launch-overlay');
 const stageToast = $('stage-toast');
 
 const audio = new AudioEngine();
-const stage = new StageRenderer(canvas);
+const stage = new StageRenderer(canvas, $('scene-canvas'));
 
 const inGame = () => state.started && !state.ended && !FRONT_SCRIPTS.has(state.script);
 
@@ -64,6 +66,12 @@ const inGame = () => state.started && !state.ended && !FRONT_SCRIPTS.has(state.s
 // 3: the lines the Russian patch left in Japanese come in English).
 const SUB_PICTURES = 3;
 const subtitleUrl = (id) => `/api/sub/${state.lang}/${encodeURIComponent(id)}?v=${SUB_PICTURES}`;
+
+/** The wide layout or the original's: the stage draws by it, and the page places the movie by it. */
+function applyLayout() {
+  stage.wide = state.wide;
+  stageFrame.classList.toggle('wide', state.wide);
+}
 
 // ---- Persistence Helpers ----
 function loadSettings() {
@@ -74,6 +82,7 @@ function loadSettings() {
     if (['en', 'ru', 'ja'].includes(s.lang)) state.lang = s.lang;
     if (['sync', 'click'].includes(s.timingMode)) state.timingMode = s.timingMode;
     if (typeof s.showJpSub === 'boolean') state.showJpSub = s.showJpSub;
+    if (typeof s.wide === 'boolean') state.wide = s.wide;
     if (s.volumes) state.volumes = { ...state.volumes, ...s.volumes };
     if (s.quality) {
       for (const k of Object.keys(state.quality)) {
@@ -89,6 +98,7 @@ function saveSettings() {
     lang: state.lang,
     timingMode: state.timingMode,
     showJpSub: state.showJpSub,
+    wide: state.wide,
     volumes: state.volumes,
     quality: state.quality,
   }));
@@ -174,7 +184,7 @@ function unlockCg(name, persist = true) {
 const EXTRA_UI_LABELS = {
   en: {
     returnTitle: 'Return to Title', exitGame: 'Exit Game', resume: 'Resume Game', pause: 'Pause',
-    saveData: 'Save Data', fullScreen: 'Full Screen', jpLine: 'Japanese Line', paceSync: 'Voice Sync', paceClick: 'Click',
+    saveData: 'Save Data', fullScreen: 'Full Screen', layout: 'Layout', layoutWide: 'Wide', layoutOriginal: 'Original', jpLine: 'Japanese Line', paceSync: 'Voice Sync', paceClick: 'Click',
     on: 'On', off: 'Off', exportFile: 'Export Save File', importFile: 'Import Save File',
     exported: 'Save file written', imported: 'Save file read', badFile: 'Not a save file',
     quickSaved: 'Quick save made', albumUnlocked: 'All CGs unlocked', pauseHint: 'Right click / Esc: back',
@@ -182,7 +192,7 @@ const EXTRA_UI_LABELS = {
   },
   ru: {
     returnTitle: 'В главное меню', exitGame: 'Выйти из игры', resume: 'Продолжить игру', pause: 'Пауза',
-    saveData: 'Сохранения', fullScreen: 'Полный экран', jpLine: 'Японская строка', paceSync: 'По озвучке', paceClick: 'По клику',
+    saveData: 'Сохранения', fullScreen: 'Полный экран', layout: 'Вид', layoutWide: 'Широкий', layoutOriginal: 'Оригинал', jpLine: 'Японская строка', paceSync: 'По озвучке', paceClick: 'По клику',
     on: 'Вкл', off: 'Выкл', exportFile: 'Экспорт сохранений', importFile: 'Импорт сохранений',
     exported: 'Файл сохранений записан', imported: 'Файл сохранений прочитан', badFile: 'Это не файл сохранений',
     quickSaved: 'Сохранено', albumUnlocked: 'Все CG открыты', pauseHint: 'ПКМ / Esc: назад',
@@ -190,7 +200,7 @@ const EXTRA_UI_LABELS = {
   },
   ja: {
     returnTitle: 'タイトルへ戻る', exitGame: 'ゲーム終了', resume: 'ゲーム再開', pause: 'ポーズ',
-    saveData: 'セーブデータ', fullScreen: 'フルスクリーン', jpLine: '日本語字幕', paceSync: 'ボイス同期', paceClick: 'クリック送り',
+    saveData: 'セーブデータ', fullScreen: 'フルスクリーン', layout: 'レイアウト', layoutWide: 'ワイド', layoutOriginal: 'オリジナル', jpLine: '日本語字幕', paceSync: 'ボイス同期', paceClick: 'クリック送り',
     on: 'ON', off: 'OFF', exportFile: 'セーブデータ書き出し', importFile: 'セーブデータ読み込み',
     exported: '書き出しました', imported: '読み込みました', badFile: 'セーブデータではありません',
     quickSaved: 'セーブしました', albumUnlocked: 'CGをすべて開放しました', pauseHint: '右クリック / Esc：戻る',
@@ -490,7 +500,8 @@ function syncPauseState() {
   vm.setPaused((pauseHeld || movieHeld) && vm.running);
 }
 
-const canPause = () => state.started && !state.ended && movieOverlay.hidden;
+// Only in the game: the title, its settings and album have no pause panel (nor its tab); Esc goes back there.
+const canPause = () => inGame() && movieOverlay.hidden;
 
 function openPause() {
   if (!canPause() || stage.pause.visible) return;
@@ -635,6 +646,11 @@ const pauseModel = {
         gauge('bgm', 'bgmVolume'),
         gauge('se', 'seVolume'),
         { label: upper(t('fullScreen')), value: onOff(Boolean(document.fullscreenElement)), act: toggleFullScreen },
+        {
+          label: upper(t('layout')),
+          value: upper(t(state.wide ? 'layoutWide' : 'layoutOriginal')),
+          act: () => { state.wide = !state.wide; applyLayout(); saveSettings(); },
+        },
       ];
     }
     if (page === 'data') {
@@ -684,17 +700,21 @@ function applyLanguage(newLang) {
 function bindEvents() {
   // The game window. Left and right mouse buttons both end the hold after a line; while a menu or a panel
   // of the game is waiting, the click is its own.
-  canvas.addEventListener('mousedown', (e) => {
-    if (!state.started || state.ended || e.button > 2) return;
+  // They are heard on the whole frame, since the enlarged picture of the wide layout is wider than the
+  // window's canvas; what is aimed at the movie or at the launch button is theirs. In the original's
+  // layout the black around the game's window is not part of it.
+  const onStage = (e) => (e.target === stageFrame ? state.wide : e.target instanceof HTMLCanvasElement);
+  stageFrame.addEventListener('mousedown', (e) => {
+    if (!onStage(e) || !state.started || state.ended || e.button > 2) return;
     if (e.button === 1) e.preventDefault();
     if (!stage.pointerDown(e) && e.button !== 1) vm.userAdvance();
   });
   window.addEventListener('mouseup', (e) => stage.pointerUp(e));
-  canvas.addEventListener('wheel', (e) => {
-    if (stage.wheel(e)) e.preventDefault();
+  stageFrame.addEventListener('wheel', (e) => {
+    if (onStage(e) && stage.wheel(e)) e.preventDefault();
   }, { passive: false });
-  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-  canvas.addEventListener('auxclick', (e) => e.preventDefault());
+  stageFrame.addEventListener('contextmenu', (e) => { if (onStage(e)) e.preventDefault(); });
+  stageFrame.addEventListener('auxclick', (e) => { if (onStage(e)) e.preventDefault(); });
 
   // Full screen. In it the original draws a strip at the top of the picture with two commands, quit and
   // back to a window; in a window those two are in the pause panel.
@@ -725,7 +745,8 @@ function bindEvents() {
     if (!movieOverlay.hidden || !state.started || state.ended) return;
     if (e.key === 'Escape') {
       e.preventDefault();
-      if (stage.pause.visible) stage.pause.back(); else openPause();
+      if (stage.pause.visible) stage.pause.back();
+      else if (!stage.escapeKey(!inGame())) openPause();
       return;
     }
     if (e.code === 'Space' || e.code === 'Enter') {
@@ -744,6 +765,7 @@ function bindEvents() {
 // ---- Bootstrap ----
 async function init() {
   loadSettings();
+  applyLayout();
   loadAlbum();
   audio.setVolumes(state.volumes);
   vm.timingMode = state.timingMode;

@@ -89,10 +89,25 @@ const CMND = {
 };
 
 export class StageRenderer extends StageCore {
-  constructor(canvas) {
+  /**
+   * `canvas` is the game's window. `sceneCanvas`, when the page has one, lies under it and takes the picture
+   * alone in the wide layout (see `wide`).
+   */
+  constructor(canvas, sceneCanvas = null) {
     super({ loader: (kind, name, extra) => this._load(kind, name, extra) });
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
+    this.sceneCanvas = sceneCanvas;
+    this.sceneCtx = sceneCanvas ? sceneCanvas.getContext('2d') : null;
+    // The wide layout is the port's own. The original shows the picture with a black band under it for the
+    // line, the faces above the band and the menus in it. In the wide layout the picture is drawn as large
+    // as the browser window allows, and the band's things are lifted so that the band lies over the
+    // picture's bottom rows. It applies while the band's cover is on; the screens that fill the whole
+    // window (title, settings, album, staff roll) are drawn as ever.
+    this.wide = false;
+    this._split = false;       // this frame is drawn in two parts: the picture below, everything else above
+    this._lift = 0;            // rows the band's things are lifted by
+    this._edges = new WeakMap(); // a line's picture -> the dark edge it gets over the picture
     this._bitmaps = new Map(); // url -> Promise<{ img, w, h, arc } | null>
     this._films = new Map();   // name -> Promise<film | null>
 
@@ -140,9 +155,13 @@ export class StageRenderer extends StageCore {
     this.menu = null;          // open choice window
     this.cmnd = null;          // command menu on screen
     this._mouse = { x: -1, y: -1 };
-    canvas.addEventListener('mousemove', (e) => { this._mouse = this._toCanvas(e); });
-    canvas.addEventListener('mousedown', (e) => { this._mouse = this._toCanvas(e); });
-    canvas.addEventListener('mouseleave', () => { this._mouse = { x: -1, y: -1 }; });
+    // the pointer is followed over the whole frame: the enlarged picture is wider than the game's window
+    const frame = canvas.parentElement || canvas;
+    this._frame = frame;
+    frame.addEventListener('mousemove', (e) => { this._mouse = this._toCanvas(e); });
+    frame.addEventListener('mousedown', (e) => { this._mouse = this._toCanvas(e); });
+    frame.addEventListener('mouseleave', () => { this._mouse = { x: -1, y: -1 }; });
+    if (sceneCanvas && typeof ResizeObserver !== 'undefined') new ResizeObserver(() => this._layout()).observe(frame);
 
     this._last = performance.now();
     this._acc = 0;
@@ -336,6 +355,21 @@ export class StageRenderer extends StageCore {
     if (this.savePanel.visible) this.savePanel.pointerUp(b);
   }
 
+  /**
+   * Esc as a right click, the game's own "back": on the save panel wherever it is up (its RETURN, or "no" in a
+   * question over it), and on whatever waits for the pointer when `menus` is set (the title, its settings and
+   * album). True when the key was taken; the pause panel is left to the caller.
+   */
+  escapeKey(menus) {
+    if (this.pause.visible) return false;
+    if (!menus && !this.savePanel.visible) return false;
+    if (this.menu) this.menuClick(null, true);
+    else if (this.select02.active) this.select02.pointerDown(2);
+    else if (this._busy.album || this.album.previewing) this.album.pointerDown(2);
+    else if (this._busy.save) this.savePanel.pointerDown(2);
+    return true; // nothing that answers a right click, or a panel still sliding: the key does nothing
+  }
+
   /** The wheel scrolls the save list and zooms the album's picture; nothing else uses it. */
   wheel(ev) {
     if (this.pause.visible) return this.pause.wheel(ev.deltaY) !== false;
@@ -464,6 +498,38 @@ export class StageRenderer extends StageCore {
     return { x: ((ev.clientX - r.left) / r.width) * VIEW_W, y: ((ev.clientY - r.top) / r.height) * WIN_H };
   }
 
+  /** The pointer as the band's things see it: they are drawn `_lift` rows above their places. */
+  _bandMouse() {
+    return { x: this._mouse.x, y: this._mouse.y + this._lift };
+  }
+
+  /**
+   * The wide layout's arithmetic. The game's window keeps its place and size on the page. The picture's
+   * canvas is enlarged until the picture (the rows above the band's cover) is as wide as the frame or as
+   * high, and stands so that its bottom edge is where the lifted band ends; the lift is half of what the
+   * enlarged picture leaves of the window's height, so the picture is in the middle.
+   */
+  _layout() {
+    const sc = this.sceneCanvas;
+    if (!sc) return;
+    sc.style.display = this._split ? 'block' : 'none';
+    this._lift = 0;
+    if (!this._split) return;
+    const frame = this._frame.getBoundingClientRect();
+    const win = this.canvas.getBoundingClientRect();
+    if (!frame.width || !frame.height || !win.width) return;
+    const rows = PIC_H - 1;                                  // the cover's top edge is one row inside the picture
+    const su = win.width / VIEW_W;
+    const sp = Math.max(su, Math.min(frame.width / VIEW_W, frame.height / rows));
+    const lift = Math.max(0, Math.round((WIN_H - rows * sp / su) / 2));
+    this._lift = lift;
+    sc.style.width = `${VIEW_W * sp}px`;
+    sc.style.height = `${WIN_H * sp}px`;
+    sc.style.left = `${(frame.width - VIEW_W * sp) / 2}px`;
+    sc.style.top = `${win.top - frame.top + (WIN_H - lift) * su - rows * sp}px`;
+    sc.style.clipPath = `inset(0 0 ${(WIN_H - rows) * sp}px 0)`;
+  }
+
   _menuGeometry(m) {
     const ctx = this.ctx;
     const n = m.items.length;
@@ -582,7 +648,7 @@ export class StageRenderer extends StageCore {
     const m = this.menu;
     if (!m || m.chosen >= 0) return;
     const g = m.geom || (m.geom = this._menuGeometry(m));
-    const { x, y } = this._mouse;
+    const { x, y } = this._bandMouse();
     m.hover = -1;
     // a row answers over its text only (sub_00412fe0): not left of it and not in the 5 px between two rows
     if (x < g.textX || x >= g.textX + g.hoverW + 1) return;
@@ -639,7 +705,7 @@ export class StageRenderer extends StageCore {
 
   _cmndHit() {
     const c = this.cmnd;
-    const { x, y } = this._mouse;
+    const { x, y } = this._bandMouse();
     for (const k of c.keys) {
       const r = this._cmndRect(k);
       if (x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h) return k;
@@ -760,7 +826,19 @@ export class StageRenderer extends StageCore {
   // ---------------------------------------------------------------- painting
 
   _paint() {
-    const ctx = this.ctx;
+    const top = this.ctx;
+    // In the wide layout, while the band's cover is on, the picture goes to its own canvas, which the page
+    // shows enlarged, and the game's window above it is left clear where nothing is drawn.
+    const split = !!(this.wide && this.sceneCtx && !this.coverHidden);
+    if (split !== this._split) {
+      this._split = split;
+      this._layout();
+    }
+    const ctx = split ? this.sceneCtx : top;
+    top.globalAlpha = 1;
+    top.globalCompositeOperation = 'source-over';
+    top.imageSmoothingEnabled = true;
+    if (split) top.clearRect(0, 0, VIEW_W, WIN_H);
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
     ctx.imageSmoothingEnabled = true;
@@ -784,23 +862,34 @@ export class StageRenderer extends StageCore {
     for (let i = 4; i < 10; i++) this._paintFlat(ctx, i);
     this._paintLogo(ctx);
 
-    // the cover over the band: a black quad 1040 x 128 whose top edge is one row inside the picture (sub_0040e3f0)
-    if (!this.coverHidden) {
+    // the cover over the band: a black quad 1040 x 128 whose top edge is one row inside the picture
+    // (sub_0040e3f0). In the wide layout the page cuts the picture's canvas off there instead.
+    if (!this.coverHidden && !split) {
       ctx.fillStyle = '#000';
       ctx.fillRect(0, PIC_H - 1, VIEW_W, WIN_H - PIC_H + 1);
     }
 
-    this._paintCmnd(ctx);
-    this.savePanel.paint(ctx);
-    this.album.paint(ctx);
-    ctx.globalAlpha = 1;
-    ctx.globalCompositeOperation = 'source-over';
-    this._paintMenu(ctx);
-    this.select02.paint(ctx);
-    this._paintFaces(ctx);
-    this._paintSubtitle(ctx);
-    this.pause.paint(ctx);
-    this._paintBar(ctx);
+    // the band's things (command menu, choice window, faces, line) are lifted in the wide layout; the
+    // panels keep their places. The line stands lower in the lifted band than in the original's, near the
+    // picture's bottom edge, and the faces above it come down with it.
+    const lifted = (paint, drop = 0) => {
+      const dy = (split ? drop : 0) - this._lift;
+      if (!dy) { paint(); return; }
+      top.save();
+      top.translate(0, dy);
+      paint();
+      top.restore();
+    };
+    lifted(() => this._paintCmnd(top));
+    this.savePanel.paint(top);
+    this.album.paint(top);
+    top.globalAlpha = 1;
+    top.globalCompositeOperation = 'source-over';
+    lifted(() => this._paintMenu(top));
+    this.select02.paint(top);
+    lifted(() => { this._paintFaces(top); this._paintSubtitle(top); }, LINE_DROP);
+    this.pause.paint(top);
+    this._paintBar(top);
   }
 
   /**
@@ -1039,26 +1128,67 @@ export class StageRenderer extends StageCore {
     }
   }
 
+  /**
+   * The dark edge a line's picture gets in the wide layout, where the line stands on the picture instead of
+   * on the black band: the letters' own shapes, spread and black, `LINE_EDGE.pad` pixels larger all round.
+   */
+  _lineEdge(img) {
+    let c = this._edges.get(img);
+    if (c) return c;
+    const pad = LINE_EDGE.pad;
+    c = document.createElement('canvas');
+    c.width = img.width + 2 * pad;
+    c.height = img.height + 2 * pad;
+    const x = c.getContext('2d');
+    // only the shadow lands on the canvas: the picture itself is drawn a canvas width to the left
+    x.shadowColor = '#000';
+    x.shadowBlur = LINE_EDGE.blur;
+    x.shadowOffsetX = c.width;
+    for (let i = 0; i < LINE_EDGE.passes; i++) x.drawImage(img, pad - c.width, pad);
+    this._edges.set(img, c);
+    return c;
+  }
+
   _paintSubtitle(ctx) {
     const g = this.subtitleGeometry();
-    if (g && this.subtitle.img) this._drawQuad(ctx, this.subtitle.img, 0, 0, this.subtitle.img.width, this.subtitle.img.height, g.x, g.y, g.w, g.h);
+    const onPicture = this._split;
+    if (g && this.subtitle.img) {
+      const img = this.subtitle.img;
+      if (onPicture) {
+        const edge = this._lineEdge(img);
+        const kx = g.w / img.width;
+        const ky = g.h / img.height;
+        const pad = LINE_EDGE.pad;
+        this._drawQuad(ctx, edge, 0, 0, edge.width, edge.height, g.x - pad * kx, g.y - pad * ky, edge.width * kx, edge.height * ky);
+      }
+      this._drawQuad(ctx, img, 0, 0, img.width, img.height, g.x, g.y, g.w, g.h);
+    }
     const t = this.subtitleText;
     if (!t) return;
     ctx.save();
     ctx.textAlign = 'center';
     ctx.fillStyle = '#fff';
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.85)';
+    ctx.lineJoin = 'round';
+    const put = (text, x, y, edgeW) => {
+      if (onPicture) {
+        ctx.lineWidth = edgeW;
+        ctx.strokeText(text, x, y);
+      }
+      ctx.fillText(text, x, y);
+    };
     if (t.main) {
       // same band as the bitmap: bottom edge 56 px above the bottom of the window
       ctx.font = SUB_FONT;
       ctx.textBaseline = 'bottom';
       const lines = wrapText(ctx, t.main, VIEW_W - 40);
-      lines.slice(0, 2).reverse().forEach((line, i) => ctx.fillText(line, VIEW_W / 2, WIN_H - 56 - i * 30));
+      lines.slice(0, 2).reverse().forEach((line, i) => put(line, VIEW_W / 2, WIN_H - 56 - i * 30, 5));
     }
     if (t.secondary) {
       ctx.font = SUB_FONT_SMALL;
       ctx.textBaseline = 'top';
-      ctx.globalAlpha = 0.8;
-      ctx.fillText(wrapText(ctx, t.secondary, VIEW_W - 40)[0] || '', VIEW_W / 2, WIN_H - 50);
+      ctx.globalAlpha = onPicture ? 1 : 0.8;
+      put(wrapText(ctx, t.secondary, VIEW_W - 40)[0] || '', VIEW_W / 2, WIN_H - 50, 4);
     }
     ctx.restore();
   }
@@ -1131,6 +1261,11 @@ if (typeof FontFace !== 'undefined' && typeof document !== 'undefined' && docume
 const JP_FONT = '"MS Gothic", "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif';
 // The three face sets of the FACE_TEXTURE_SIZE setting: 160 x 180, 228 x 256, 455 x 512.
 const FACE_SETS = ['face', 'face512', 'face1024'];
+// Rows the line and the faces stand lower by in the wide layout: the line's bottom edge is then 26 rows
+// above the picture's, and a second line under it (the Japanese one) still ends on the picture.
+const LINE_DROP = 30;
+// The dark edge of a line's picture in the wide layout, in the picture's own pixels.
+const LINE_EDGE = { pad: 8, blur: 4, passes: 4 };
 const SUB_FONT = '26px "MS Gothic", "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif';
 const SUB_FONT_SMALL = '16px "MS Gothic", "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif';
 

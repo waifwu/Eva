@@ -47,8 +47,8 @@ html, body {
   background: #000;
 }
 
-/* The game's window, scaled to fit the browser window: the 1024 x 666 client area.
-   --u is the length of one of the game's pixels on the page. */
+/* The frame fills the browser window; the game's window, the 1024 x 666 client area, is scaled to fit it
+   and stands in its middle. --u is the length of one of the game's pixels on the page. */
 .stage-wrapper {
   flex: 1 1 auto;
   min-height: 0;
@@ -61,31 +61,37 @@ html, body {
 }
 
 .game-window {
-  --u: min(100vw / 1024, 100dvh / 666);
-  width: calc(var(--u) * 1024);
-  display: flex;
-  flex-direction: column;
+  --w: 100vw;
+  --h: 100dvh;
+  --u: min(var(--w) / 1024, var(--h) / 666);
+  width: var(--w);
+  height: var(--h);
   position: relative;
 }
 
+.viewport-frame:fullscreen .game-window { --h: 100vh; }
+
 .stage-container {
-  position: relative;
-  width: 100%;
-  aspect-ratio: 1024 / 666;
+  position: absolute;
+  inset: 0;
   background: #000;
   overflow: hidden;
   user-select: none;
+  cursor: default;
 }
 
-/* Full screen: the client area fills the screen */
-.viewport-frame:fullscreen .game-window { --u: min(100vw / 1024, 100vh / 666); }
-
 #stage-canvas {
-  display: block;
-  width: 100%;
-  height: 100%;
-  background: #000;
-  cursor: default;
+  position: absolute;
+  left: calc((var(--w) - var(--u) * 1024) / 2);
+  top: calc((var(--h) - var(--u) * 666) / 2);
+  width: calc(var(--u) * 1024);
+  height: calc(var(--u) * 666);
+}
+
+/* The picture of the wide layout, under the game's window. The stage gives it its size and place. */
+#scene-canvas {
+  display: none;
+  position: absolute;
 }
 
 /* Opening Movie Overlay */
@@ -97,6 +103,15 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+/* In the original's layout the movie stays inside the game's window; in the wide one it has the frame. */
+.stage-container:not(.wide) .movie-overlay {
+  inset: auto;
+  left: calc((var(--w) - var(--u) * 1024) / 2);
+  top: calc((var(--h) - var(--u) * 666) / 2);
+  width: calc(var(--u) * 1024);
+  height: calc(var(--u) * 666);
 }
 
 .movie-overlay[hidden] {

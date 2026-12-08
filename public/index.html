@@ -10,10 +10,13 @@
   <div id="app" class="app-shell">
     <main class="viewport-frame" aria-label="Game Window">
       <div class="stage-wrapper">
-      <!-- The game's window: the 1024x666 client area the game draws in. The original's window also has a
-           menu bar; here what it held is in the pause panel, drawn on the canvas like the game's own panels. -->
+      <!-- The frame fills the browser window. In it, in the middle, is the game's window: the 1024x666
+           client area the game draws in. The original's window also has a menu bar; here what it held is in
+           the pause panel, drawn on the canvas like the game's own panels. -->
       <div id="game-window" class="game-window">
         <div id="stage-container" class="stage-container">
+          <!-- the picture alone, enlarged, while the wide layout is on; the stage places it -->
+          <canvas id="scene-canvas" width="1024" height="666"></canvas>
           <canvas id="stage-canvas" width="1024" height="666"></canvas>
 
           <!-- Opening movie, played by start.txt -->

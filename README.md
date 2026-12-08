@@ -32,7 +32,7 @@ npm run verify
 
 ## Controls
 - **Click / `Space` / `Enter`**: Advance dialogue or skip wait
-- **`Esc`** (or the `PAUSE` tab that comes down when the pointer is at the top edge of the picture): open the Pause Panel (pauses timer & voice playback). Right click or `Esc` goes back; `RETURN` resumes
+- **`Esc`** (or the `PAUSE` tab that comes down when the pointer is at the top edge of the picture): open the Pause Panel (pauses timer & voice playback). Right click or `Esc` goes back; `RETURN` resumes. The Pause Panel is there in the game only: on the title screen, its settings and album, and on the save panel, `Esc` goes back like a right click
 - **`Alt`+`Enter`**: Toggle full screen
 - **`L`**: Cycle subtitle & UI language live (`EN` → `RU` → `日本語`)
 
@@ -49,4 +49,5 @@ npm run verify
   - **日本語**: Original decrypted 2006 SE script text directly from `text.lb5`.
 - **Full 2006 SE Engine** ([server/script-parser.mjs](server/script-parser.mjs), [public/js/vm.js](public/js/vm.js), [public/js/stage.js](public/js/stage.js), [public/js/audio.js](public/js/audio.js)):
   - Executes all 62 decrypted scripts with variables/arrays, indented `if`/`loop` blocks, `call`/`return`, Adventure Exploration (`%cmnd`), Story Choices (`%select`), HD `face1024` portraits, `%sprite` layered cel animations & AND masks, `%film` ZDF playback, `%selSpeed` camera pan & shake, the original's own title, settings, album and save scripts (tilted `bg02`/`bg03` title scene, `select02` menus, the 99-slot Save Panel and the 37-page Album Panel), and on-screen subtitles. Port extras live in the Pause Panel, drawn on the game canvas from the save panel's own artwork: Auto/Skip and quick save/load on four lamp keys, the message log, Chapter/Ending Jump, language, pacing, volume, full screen, opening-movie replay, JSON save export/import, Return to Title and Exit Game. The page has no menu bar.
+  - Wide layout (on by default; `Layout` in the Pause Panel's Settings switches back to the original's): in story scenes the picture is enlarged to the browser window, and the line, the faces and the menus stand on its bottom rows instead of in a black band under it. Title, settings, album and staff roll are drawn as in the original.
   - Sound goes through the Web Audio API so it stays clean in a browser: a sound that is stopped or replaced fades out over a few milliseconds instead of being cut mid-wave (which pops), volume changes and fades glide instead of stepping, and looping ambience plays from memory without the gap an `<audio>` element leaves at each repeat. Levels, fade lengths and channel behaviour are the original's.
