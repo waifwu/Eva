@@ -629,6 +629,12 @@ export class PausePanel {
     return c;
   }
 
+  /** The language changed: RETURN's plate is lettered anew. */
+  relang() {
+    this._artP = null;
+    this._ensureArt();
+  }
+
   // ---------------------------------------------------------------- art
 
   _ensureArt() {

@@ -158,11 +158,15 @@ const QUALITY = {
   faceScale: ['大', '中', '小', '極小'],
 };
 const BACK_LABEL = '戻る'; // first item of each of those lists, fixed in the program (0x4efbe0)
+// The port's English for those fixed items, shown in every language but Japanese.
+const QUALITY_EN = { faceScale: ['Large', 'Medium', 'Small', 'Tiny'] };
+const BACK_LABEL_EN = 'Return';
 const TIMER_PERIOD_MS = 14;  // period of the engine's multimedia timer (timeSetEvent at 0x456837)
 
 export class ScriptVM {
   constructor({ stage, audio, callbacks, clock = null, loadScript = null }) {
     this.stage = stage;
+    this.lang = 'en';   // set by the page: the fixed labels of the settings lists follow it
     this.audio = audio;
     // Time source and timers; a headless run supplies its own so that it can run on a simulated clock.
     this.clock = clock || {
@@ -567,7 +571,7 @@ export class ScriptVM {
    * on the period the first ended on. Here every hold polls on its own, so the time a poll came late (or
    * early) is carried into the next hold; otherwise a run of holds would drift by a few ms each.
    */
-  async _hold(ms, token, clickEnds = false) {
+  async _hold(ms, token, clickEnds = false, until = null) {
     if (ms <= 0) return 'time';
     const HALF = TIMER_PERIOD_MS / 2;
     let last = this.clock.now();
@@ -575,14 +579,26 @@ export class ScriptVM {
     const off = this._holdEnd === undefined ? NaN : last - this._holdEnd; // how late this hold starts
     if (Math.abs(off) < TIMER_PERIOD_MS) left -= off;
     this._holdEnd = undefined;
+    let cut = false;
     const reason = await this._waitFor(() => {
       const now = this.clock.now();
       if (!this.paused) left -= now - last;
       last = now;
-      return left <= HALF;
+      if (left > HALF && until && until()) cut = true;
+      return left <= HALF || cut;
     }, token, clickEnds);
-    if (reason === 'time') this._holdEnd = last + left; // the moment this hold was due to end
+    if (reason === 'time' && !cut) this._holdEnd = last + left; // the moment this hold was due to end
     return reason;
+  }
+
+  /** True in the opening script, while the maker logos can be on screen (see %timer). */
+  _startTrim() {
+    const stem = String(this.script?.stem || '').replace(/\.[^.]+$/, '').toLowerCase();
+    return stem === 'start' && !!this.stage.logo && Array.isArray(this.stage.clearColor);
+  }
+
+  _screenBlack() {
+    return this.stage.clearColor.every((c) => c === 0);
   }
 
   _waitVoiceEnd(token) {
@@ -823,9 +839,10 @@ export class ScriptVM {
 
   /** One of the settings lists: "back" first, then the choices with the current one starred (0x41c0f0 on). */
   async _qualityList(kind, token) {
-    const names = kind === 'resolution' ? ['1024 x 666  '] : QUALITY[kind];
+    const english = this.lang !== 'ja';
+    const names = kind === 'resolution' ? ['1024 x 666  '] : (english && QUALITY_EN[kind]) || QUALITY[kind];
     const current = kind === 'resolution' ? 0 : this.quality[kind];
-    const labels = [BACK_LABEL, ...names.map((n, i) => (i === current ? `${n} *` : n))];
+    const labels = [english ? BACK_LABEL_EN : BACK_LABEL, ...names.map((n, i) => (i === current ? `${n} *` : n))];
     const r = await this._select02(labels, { cancel: true, big: true });
     if (token !== this.runToken) return;
     if (r === 1 || r === 999 || r - 2 >= names.length) { this.vars['select02.number'] = 999; return; }
@@ -872,6 +889,8 @@ export class ScriptVM {
 
   async _execCmd(ins, token, hadRecentDialogue) {
     const { cmd, args, argStr } = ins;
+    // the album has just slid away: see %timer.wait
+    if (this._albumGone && cmd !== '%timer.start' && cmd !== '%timer.wait') this._albumGone = false;
 
     // ---- Pictures: background layer, ten bg02 layers, event inset, band cover ----
     // A picture command returns once the picture is loaded and its fade has started; nothing waits for a
@@ -1110,6 +1129,13 @@ export class ScriptVM {
     if (cmd === '%timer.wait') {
       const n = this._intArg(args[0]);
       if (this.timerRunning) this.timerBase = n;
+      if (this._albumGone) {
+        // The port's own trim, not the original's: leaving the album, testalbum2 waits 1.5 s on a black
+        // screen after the album has slid away before the title comes back. Here the title comes at once.
+        this._albumGone = false;
+        if (this.timerRunning && this._stopwatchTicks() < n) this._setStopwatch(n);
+        return false;
+      }
       await this._waitUntilTimer(n, token, hadRecentDialogue);
       return false;
     }
@@ -1135,6 +1161,17 @@ export class ScriptVM {
     if (cmd === '%timer') {
       // N ticks from now, independent of the stopwatch (sub_00456cd0)
       const n = this._intArg(args[0]);
+      if (this._startTrim()) {
+        // The port's own trim, not the original's: the opening script holds 11 s for the maker logos,
+        // which are gone after about 8 s, and then 1 s more on black before the movie. Here the hold ends
+        // when the logos have faded to black, and the hold on black after them is left out.
+        const logo = this.stage.logo;
+        if (!logo.on && this._screenBlack()) return false;
+        if (logo.on) {
+          await this._hold(this.skipMode ? 20 : n * TICK_MS, token, false, () => !logo.on);
+          return false;
+        }
+      }
       await this._hold(this.skipMode ? 20 : n * TICK_MS, token, false);
       return false;
     }
@@ -1539,7 +1576,10 @@ export class ScriptVM {
       } else if (sub === 'close') {
         this._albumC1 = -1;
         this.vars.c1 = -1;
+        const wasOpen = album.visible !== false;
         await album.close();
+        // leaving the album (not its first close on the way in, with nothing open): see %timer.wait
+        this._albumGone = wasOpen && /^testalbum2$/i.test(String(this.script?.stem || '').replace(/\.[^.]+$/, ''));
       } else if (sub === 'select') {
         this._blocks();
         const r = await this.stage.albumSelect();

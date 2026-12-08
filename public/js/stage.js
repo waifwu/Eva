@@ -17,6 +17,7 @@ import { Select02 } from './panel-select02.js';
 import { SavePanel } from './panel-save.js';
 import { AlbumPanel } from './panel-album.js';
 import { PausePanel } from './panel-pause.js';
+import { pictureName, letters, letter } from './lettering.js';
 
 const MAX_STEPS_PER_PAINT = 18;  // a quarter of a second of catching up, then time is dropped
 const BITMAP_CACHE = 96;
@@ -114,11 +115,9 @@ export class StageRenderer extends StageCore {
     this._gl = undefined;      // WebGL canvas for the tilted layers, made when first needed
     this._cam = camera(WIN_H);
     this._solids = new Map();
-    this.fullScreen = false;   // set by the page: the original's top strip only exists in full screen
-    this.onBarQuit = null;
-    this.onBarToggle = null;
     this.albumSeenIndex = () => false;
 
+    this.lang = 'en';          // set by the page: pictures with Japanese lettering are lettered in English
     // what the three panel widgets get from the stage
     const stage = this;
     const host = {
@@ -131,6 +130,7 @@ export class StageRenderer extends StageCore {
         .then((j) => (j && Number.isInteger(j.tier) ? j.tier : -1)).catch(() => -1),
       get mouse() { return stage._mouse; },
       get texSize() { return stage.quality.event; },
+      get lang() { return stage.lang; },
       font: JP_FONT,
     };
     this.select02 = new Select02(host);
@@ -142,7 +142,7 @@ export class StageRenderer extends StageCore {
       drawQuad: host.drawQuad,
       loadLine: (url) => stage._fetchBitmap(url).then((b) => (b ? b.img : null)),
       get mouse() { return stage._mouse; },
-      get topInset() { return stage.fullScreen ? 20 : 0; },   // under the full screen's strip
+      topInset: 0,
       viewW: VIEW_W,
     });
     this.onPauseTab = null;
@@ -170,11 +170,24 @@ export class StageRenderer extends StageCore {
 
   // ---------------------------------------------------------------- pictures from the server
 
+  /** The page's language: the panels' pictures with Japanese lettering are asked for again. */
+  setLanguage(lang) {
+    if (lang === this.lang) return;
+    this.lang = lang;
+    this.select02.relang();
+    this.album.relang();
+    this.savePanel.relang();
+    this.pause.relang();
+  }
+
   _fetchBitmap(url) {
-    let p = this._bitmaps.get(url);
+    const name = pictureName(url);
+    const lettered = letters(name, this.lang);
+    const key = lettered ? `${url}#${this.lang}` : url;
+    let p = this._bitmaps.get(key);
     if (p) {
-      this._bitmaps.delete(url); // keep recently used entries at the end
-      this._bitmaps.set(url, p);
+      this._bitmaps.delete(key); // keep recently used entries at the end
+      this._bitmaps.set(key, p);
       return p;
     }
     p = (async () => {
@@ -183,13 +196,14 @@ export class StageRenderer extends StageCore {
         if (!res.ok) return null;
         const arc = res.headers.get('X-Image-Archive') || '';
         // straight alpha, so that the same picture can be a WebGL texture
-        const img = await createImageBitmap(await res.blob(), { premultiplyAlpha: 'none' });
+        let img = await createImageBitmap(await res.blob(), { premultiplyAlpha: 'none' });
+        if (lettered) img = await letter(name, img);
         return { img, w: img.width, h: img.height, arc };
       } catch {
         return null;
       }
     })();
-    this._bitmaps.set(url, p);
+    this._bitmaps.set(key, p);
     if (this._bitmaps.size > BITMAP_CACHE) this._bitmaps.delete(this._bitmaps.keys().next().value);
     return p;
   }
@@ -320,12 +334,6 @@ export class StageRenderer extends StageCore {
   pointerDown(ev) {
     this._mouse = this._toCanvas(ev);
     const b = ev.button;
-    if (this._barHit()) {
-      // the strip at the top of the full screen: quit at its left end, back to a window at its right
-      if (this._mouse.x < 85 && this.onBarQuit) this.onBarQuit();
-      else if (this._mouse.x > 842 && this.onBarToggle) this.onBarToggle();
-      return true;
-    }
     if (this.pause.visible) { this.pause.pointerDown(b); return true; }
     if (b === 0 && this.pause.tabHit()) {
       if (this.onPauseTab) this.onPauseTab();
@@ -382,11 +390,6 @@ export class StageRenderer extends StageCore {
   /** True while a menu or a panel of the game is waiting for the pointer. */
   get uiActive() {
     return this.pause.visible || !!this.menu || this.select02.active || this._busy.album || this._busy.save || this.cmndActive;
-  }
-
-  _barHit() {
-    const { x, y } = this._mouse;
-    return this.fullScreen && x >= 0 && x <= VIEW_W && y >= 0 && y <= 20;
   }
 
   /** A scene entered from the title or the chapter list starts from what the title script leaves behind. */
@@ -889,7 +892,6 @@ export class StageRenderer extends StageCore {
     this.select02.paint(top);
     lifted(() => { this._paintFaces(top); this._paintSubtitle(top); }, LINE_DROP);
     this.pause.paint(top);
-    this._paintBar(top);
   }
 
   /**
@@ -1024,21 +1026,6 @@ export class StageRenderer extends StageCore {
       this._drawQuad(ctx, q.pic.img, 0, 0, q.pic.w, q.pic.h, LOGO_AT.x, y, q.pic.w, q.pic.h);
     }
     ctx.globalAlpha = 1;
-  }
-
-  /**
-   * In full screen the original has no menu bar; while the pointer is in the top 20 rows it draws a strip
-   * there instead, last of all, with a quit button at the left and a back-to-window button at the right
-   * (sub_0040fad0).
-   */
-  _paintBar(ctx) {
-    if (!this._barHit()) return;
-    if (this._barArt === undefined) {
-      this._barArt = null;
-      this._fetchBitmap('/api/img/menubar1?arc=frame').then((b) => { this._barArt = b ? b.img : null; });
-    }
-    const img = this._barArt;
-    if (img) this._drawQuad(ctx, img, 0, 0, img.width, img.height, 0, 0, img.width, img.height);
   }
 
   _paintPic(ctx, pic, alpha) {

@@ -684,6 +684,8 @@ const pauseModel = {
 // ---- UI Language Refresh ----
 function applyLanguage(newLang) {
   state.lang = newLang;
+  stage.setLanguage(newLang);
+  vm.lang = newLang;
   saveSettings();
   document.documentElement.lang = newLang;
   document.title = t('gameTitle');
@@ -716,14 +718,9 @@ function bindEvents() {
   stageFrame.addEventListener('contextmenu', (e) => { if (onStage(e)) e.preventDefault(); });
   stageFrame.addEventListener('auxclick', (e) => { if (onStage(e)) e.preventDefault(); });
 
-  // Full screen. In it the original draws a strip at the top of the picture with two commands, quit and
-  // back to a window; in a window those two are in the pause panel.
-  document.addEventListener('fullscreenchange', () => {
-    stage.fullScreen = Boolean(document.fullscreenElement);
-    stage.pause.refresh();
-  });
-  stage.onBarQuit = () => quitGame();
-  stage.onBarToggle = () => toggleFullScreen();
+  // Full screen. The original draws a strip at the top of the picture there, with quit and back to a
+  // window; the port leaves it out: both are in the pause panel.
+  document.addEventListener('fullscreenchange', () => stage.pause.refresh());
 
   // The pause panel: Esc, or the tab that comes down when the pointer is at the top of the window
   stage.pause.model = pauseModel;

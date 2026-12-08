@@ -83,6 +83,11 @@ export class Select02 {
   locate(x, y) { this.x0 = Number(x) || 0; this.y0 = Number(y) || 0; }
   setStyle(a, b, c) { this.style = { a: a | 0, b: Number(b) || 0, c: Number(c) || 0 }; }
 
+  /** The language changed: the line under the boxes comes again. */
+  relang() {
+    if (this.msgName) this.message(this.msgName);
+  }
+
   /** select02.message NAME: the picture shown under the boxes while the menu is open. */
   async message(name) {
     const clean = String(name || '').trim();

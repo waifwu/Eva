@@ -413,6 +413,11 @@ export class AlbumPanel {
     return true;
   }
 
+  /** The language changed: the mouse-wheel hint comes again. */
+  relang() {
+    Promise.resolve(this.host.loadArt('msg0001')).then((msg) => { if (this.art) this.art = { ...this.art, msg }; }).catch(() => {});
+  }
+
   // ---------------------------------------------------------------- loading
 
   _ensureArt() {
@@ -994,9 +999,13 @@ export class AlbumPanel {
     }
   }
 
-  /** The wheel: +0.3 up, -0.6 down (not below 1), kept under the pointer as the original reckons it. */
+  /**
+   * The wheel: +0.3 up, -0.6 down (not below 1), the spot under the pointer kept there. The original
+   * moves the picture by pointer * (new zoom - old zoom), which keeps that spot only while the picture is
+   * unzoomed at the window's corner; zoomed or moved, each step slides it off towards the bottom left.
+   * The port scales the picture about the pointer instead.
+   */
   _wheelZoom(pv, dir) {
-    const zp = this.zoomPrev;
     if (dir > 0) this.zoom = Math.fround(this.zoom + PREVIEW.zoomUp);
     else {
       this.zoom = Math.fround(this.zoom - PREVIEW.zoomDown);
@@ -1007,8 +1016,12 @@ export class AlbumPanel {
     const mx = Math.trunc(this._lastMouse.x);
     const my = Math.trunc(WIN_H - this._lastMouse.y);
     const [cx, cy] = pv.pan.cur;
-    let x = Math.fround(cx - mx * (z - zp));
-    let y = Math.fround(cy - (Math.trunc(my * z) - Math.trunc(my * zp)));
+    // from the size on screen now, so that a step taken while the last one still glides stays true
+    const [w0, h0] = pv.size.cur;
+    const kx = w0 > 0 ? (WIN_W * z) / w0 : 1;
+    const ky = h0 > 0 ? (pv.restSize[1] * z) / h0 : 1;
+    let x = Math.fround(mx - (mx - cx) * kx);
+    let y = Math.fround(my - (my - cy) * ky);
     const minX = WIN_W - WIN_W * z;
     if (x > 0) x = 0;
     if (x < minX) x = minX;

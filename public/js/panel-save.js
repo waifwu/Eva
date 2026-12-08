@@ -10,7 +10,8 @@
  * Everything is counted in frames of `step()`. The host draws with `drawQuad`, which samples the way the
  * original's Direct3D does, so no half-pixel offsets are added here.
  */
-import { SAVE_PLACES } from './panel-data.js';
+import { SAVE_PLACES, SAVE_PLACES_EN } from './panel-data.js';
+import { placeName, stripColor } from './lettering.js';
 
 const WIN_W = 1024;
 const WIN_H = 666;
@@ -75,6 +76,7 @@ const BAR = {
   number: [{ x: 12, y: 3 }, { x: 32, y: 3 }],   // slot number, two digits, always
   thumb: { at: { x: 60, y: 2 }, w: 124, h: 67, perColumn: 9 },
   name: { x: 775, at: { x: 190, y: 2 }, h: 16 },
+  nameRoom: 304,                                // the port's English names: the free width of that row
   dateY: 47,
   dateX: [291, 339, 385, 430, 462],             // year (last two digits), month, day, hour, minute
   noPlace: 58,                                  // the table's last row is empty: place picture 0, no name
@@ -516,7 +518,8 @@ export class SavePanel {
   // when the slot's header changes. Only a few are kept.
   _barCanvas(slot) {
     const h = this._hdr[slot + 1];
-    const key = h ? [h.place, h.year, h.month, h.day, h.hour, h.minute].join(',') : '-';
+    const english = this.host.lang !== 'ja';
+    const key = (h ? [h.place, h.year, h.month, h.day, h.hour, h.minute].join(',') : '-') + (english ? ':en' : '');
     const cached = this._bars.get(slot);
     if (cached && cached.key === key) {
       this._bars.delete(slot);
@@ -544,7 +547,12 @@ export class SavePanel {
         const pic = row ? row[1] : 0;
         const T = BAR.thumb;
         blit(g, p3, T.w * Math.floor(pic / T.perColumn) + s, T.h * (pic % T.perColumn), T.w, T.h, T.at.x, oy + T.at.y);
-        if (row) blit(g, p3, BAR.name.x + s, BAR.name.h * p, row[2], BAR.name.h, BAR.name.at.x, oy + BAR.name.at.y);
+        if (row && english) {
+          // the port's English name, in the colour of the place's Japanese strip, on the free top row
+          placeName(g, SAVE_PLACES_EN[p], this._placeColor(p), BAR.name.at.x, oy + BAR.name.at.y, BAR.nameRoom);
+        } else if (row) {
+          blit(g, p3, BAR.name.x + s, BAR.name.h * p, row[2], BAR.name.h, BAR.name.at.x, oy + BAR.name.at.y);
+        }
         const vals = [h.year % 100, h.month, h.day, h.hour, h.minute];
         vals.forEach((v, i) => two(v, BAR.smallDigit, BAR.dateX[i], oy + BAR.dateY));
       }
@@ -553,6 +561,23 @@ export class SavePanel {
     this._bars.set(slot, { key, canvas });
     if (this._bars.size > 12) this._bars.delete(this._bars.keys().next().value);
     return canvas;
+  }
+
+  /** The colour of a place's name strip in savpnl3. */
+  _placeColor(p) {
+    if (!this._placeColors) this._placeColors = new Map();
+    let c = this._placeColors.get(p);
+    if (!c) {
+      c = this._art && this._art.p3 ? stripColor(this._art.p3, BAR.name.x + SAVE.shift, BAR.name.h * p, SAVE_PLACES[p][2], BAR.name.h) : [255, 255, 255];
+      this._placeColors.set(p, c);
+    }
+    return c;
+  }
+
+  /** The language changed: the pictures with lettering come again, and the bars are put together anew. */
+  relang() {
+    this._artP = null;
+    this._ensureArt().then(() => this._bars.clear());
   }
 
   // ---------------------------------------------------------------- art
