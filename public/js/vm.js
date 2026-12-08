@@ -149,7 +149,9 @@ function evalExpr(exprStr, vars, arrays) {
 
 import { SAVE_PLACES } from './panel-data.js';
 
-const TICK_MS = 10;          // one script timer tick
+// Click pacing: what may run in a gap between two lines for it to count as silence it can skip
+const SILENT_GAP = /^(%face(2|X|close|closeAll|Formation)?|%timer\.(wait|delta))$/;
+const TICK_MS = 10;         // one script timer tick
 
 // The lists of the settings screen (name tables 0x4f0f14, 0x4f0f20, 0x4f0f2c).
 const QUALITY = {
@@ -210,6 +212,7 @@ export class ScriptVM {
     this.timerStartMs = this.clock.now();
     this.timerRunning = false;
     this._clickHeldAt = null; // Click pacing: the stopwatch reading held while a line waits for the click
+    this._gapClean = false;   // Click pacing: a click ended the last line, and only faces have run since
     this.timerBase = 0;  // target of the last .start / .wait / .delta, in ticks (0x5c2044)
     this.loopCut = null;  // tick at which an armed %timer.loopcut.wait ends the running loop (0x5c2050)
     this.onKeyJumpTarget = null;
@@ -341,6 +344,7 @@ export class ScriptVM {
     this.running = false;
     this.paused = false;
     this._pauseStartedMs = 0; // the pause ends with the run; left set, it would hold the next script's stopwatch
+    this._gapClean = false;
     if (this._clickHeldAt !== null) {
       this._clickHeldAt = null; // so is a Click pacing hold
       this.audio.dropVoiceHold?.();
@@ -631,6 +635,26 @@ export class ScriptVM {
     });
   }
 
+  /** Click pacing: moves the stopwatch on to `targetTicks`, and the scene's voice by as much. */
+  _jumpClock(targetTicks) {
+    const ahead = targetTicks - this._stopwatchTicks();
+    if (ahead <= 0) return;
+    this._setStopwatch(targetTicks);
+    this.audio.skipVoice?.((ahead * TICK_MS) / 1000);
+  }
+
+  /** From here to the next line, nothing but faces and waits (a silent gap); at most a few commands. */
+  _silentAhead() {
+    const ins = this.script?.instructions || [];
+    for (let i = this.pc; i < ins.length && i < this.pc + 24; i++) {
+      const x = ins[i];
+      if (x.op === 'dialogue') return true;
+      if (x.op === 'nop') continue;
+      if (x.op !== 'cmd' || !SILENT_GAP.test(x.cmd)) return false;
+    }
+    return false;
+  }
+
   /** Blocks until the stopwatch reaches `targetTicks` (%timer.wait / %timer.delta). */
   async _waitUntilTimer(targetTicks, token, hadRecentDialogue) {
     if (!this.timerRunning) return; // no %timer.start yet: the original returns at once (0x456935)
@@ -649,19 +673,24 @@ export class ScriptVM {
       if (reason === 'time') {
         this._clickHeldAt = this._stopwatchTicks();
         this.audio.holdVoice?.(true);
-        await this._waitClick(token);
+        const r = await this._waitClick(token);
         if (token !== this.runToken) return;
         const held = this._clickHeldAt;
         this._clickHeldAt = null;
         this._setStopwatch(held);
         this.audio.holdVoice?.(false);
+        this._gapClean = r !== 'jump';
       } else if (reason === 'click') {
-        const ahead = targetTicks - this._stopwatchTicks();
-        if (ahead > 0) {
-          this._setStopwatch(targetTicks);
-          this.audio.skipVoice?.((ahead * TICK_MS) / 1000);
-        }
+        this._jumpClock(targetTicks);
+        this._gapClean = true;
       }
+      return;
+    }
+
+    // Click pacing, after a click: a gap before the next line in which only faces open and close is
+    // silence in the recording; the clock and the voice jump over it together, so the next line comes at once
+    if (this._gapClean && this.timingMode === 'click' && this._silentAhead()) {
+      this._jumpClock(targetTicks);
       return;
     }
 
@@ -679,6 +708,8 @@ export class ScriptVM {
       let ins = past ? { op: 'eof', lineNo: 0 } : this.script.instructions[this.pc];
       this.pc++;
       if (ins.op === 'nop') continue;
+      // Click pacing skips a silent gap after a click only while nothing but faces happens in it
+      if (this._gapClean && !(ins.op === 'cmd' && SILENT_GAP.test(ins.cmd))) this._gapClean = false;
       if (ins.op === 'eof') ins = { op: 'load', target: 'starmenu', lineNo: ins.lineNo };
 
       opsSinceYield++;
