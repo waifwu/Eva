@@ -1,56 +1,73 @@
+/**
+ * The page around the game window. The game itself runs from the original's own scripts, start.txt first
+ * (maker logos, opening movie, title screen); the title menu, the System Settings screen, the album and the
+ * save screen are the scripts' and are drawn on the game canvas. What is here: the window's menu bar as the
+ * original has it (Exit, the full-screen toggle, Version information), the places where a browser stands in
+ * for Windows (save files, the album's record, quitting), and the one extra menu that holds what only this
+ * port has.
+ */
 import { AudioEngine } from './audio.js';
 import { StageRenderer } from './stage.js';
 import { LINE_BITMAP_H } from './stage-core.js';
 import { ScriptVM } from './vm.js';
+import { ALBUM_NAMES, SAVE_PLACES } from './panel-data.js';
+import { albumIndex } from './panel-album.js';
 
 const STORAGE_SETTINGS = 'gos_se_web_settings_v1';
-const STORAGE_SAVES = 'gos_se_web_saves_v1';
-const STORAGE_ALBUM = 'gos_se_web_album_v1';
-const SAVE_SLOT_COUNT = 12;
+const STORAGE_SAVES = 'gos_se_web_saves_v1';   // { [slot 1..99]: { savedAt, vmState } }, the save screen's files
+const STORAGE_QUICK = 'gos_se_web_quick_v1';   // the port's quick save
+const STORAGE_ALBUM_NAMES = 'gos_se_web_album_v1'; // what earlier versions kept: picture names
+const STORAGE_ALBUM = 'gos_se_web_album_v2';   // places in the album's list, as the original's ini keeps them
+
+// The scripts that are not part of a game in progress.
+const FRONT_SCRIPTS = new Set(['start', 'starmenu', 'system01', 'testalbum2']);
+// A picture that brings another one with it into the album (sub_00406150).
+const ALBUM_PAIRS = { c041c1: 'c041c3', cf006: 'cf006w', cf002: 'cf002c3' };
+// The lists of the System Settings screen, for the Version information box.
+const QUALITY_NAMES = {
+  event: ['740x400pixel', '1024x554pixel', '1894x1024pixel'],
+  faceTexture: ['160x180pixel', '228x256pixel', '455x512pixel'],
+  faceScale: ['大', '中', '小', '極小'],
+};
 
 const state = {
   lang: 'en', // 'en' | 'ru' | 'ja'
   timingMode: 'sync', // 'sync' | 'click'
   showJpSub: false,
   volumes: { voice: 1, bgm: 1, se: 1 }, // the original plays every channel at full level
+  quality: { event: 2, faceTexture: 0, faceScale: 2 },
   info: null,
   translations: null,
-  ruIdSet: new Set(),
-  albumCgs: [],
-  albumPage: 0,
-  unlockedCgs: new Set(),
+  seen: new Set(),       // album entries the player has seen
   backlog: [],
   currentDialogue: null,
-  currentLocation: '',
-  currentSceneTitle: '',
   pendingChoices: null,
   pendingChoiceOpts: null,
-  onTitle: true,
+  script: '',            // the script that is running
+  started: false,
+  ended: false,
 };
 
 // ---- DOM References ----
 const $ = (id) => document.getElementById(id);
 const canvas = $('stage-canvas');
-const titleOverlay = $('title-overlay');
+const frame = document.querySelector('.viewport-frame');
 const movieOverlay = $('movie-overlay');
 const openingVideo = $('opening-video');
+const launchOverlay = $('launch-overlay');
 const stageToast = $('stage-toast');
+const portMenu = $('port-menu');
+const portButton = $('menu-port');
 
-const dlgSaveLoad = $('dlg-saveload');
+const dlgVersion = $('dlg-version');
 const dlgSettings = $('dlg-settings');
 const dlgBacklog = $('dlg-backlog');
 const dlgChapters = $('dlg-chapters');
-const dlgAlbum = $('dlg-album');
-const dlgLightbox = $('dlg-lightbox');
-
-const pauseDrawer = $('pause-drawer');
-const drawerOpenBtn = $('drawer-open');
-const drawerCloseBtn = $('drawer-close');
-const drawerScroller = pauseDrawer.querySelector('.Drawer-scroller');
-const drawerSheet = pauseDrawer.querySelector('.Drawer-sheet');
 
 const audio = new AudioEngine();
 const stage = new StageRenderer(canvas);
+
+const inGame = () => state.started && !state.ended && !FRONT_SCRIPTS.has(state.script);
 
 // ---- Persistence Helpers ----
 function loadSettings() {
@@ -62,6 +79,12 @@ function loadSettings() {
     if (['sync', 'click'].includes(s.timingMode)) state.timingMode = s.timingMode;
     if (typeof s.showJpSub === 'boolean') state.showJpSub = s.showJpSub;
     if (s.volumes) state.volumes = { ...state.volumes, ...s.volumes };
+    if (s.quality) {
+      for (const k of Object.keys(state.quality)) {
+        const v = Number(s.quality[k]);
+        if (Number.isInteger(v) && v >= 0 && v < QUALITY_NAMES[k].length) state.quality[k] = v;
+      }
+    }
   } catch { /* ignore */ }
 }
 
@@ -71,12 +94,13 @@ function saveSettings() {
     timingMode: state.timingMode,
     showJpSub: state.showJpSub,
     volumes: state.volumes,
+    quality: state.quality,
   }));
 }
 
 function loadSaves() {
   try {
-    return JSON.parse(localStorage.getItem(STORAGE_SAVES) || '{}');
+    return JSON.parse(localStorage.getItem(STORAGE_SAVES) || '{}') || {};
   } catch {
     return {};
   }
@@ -84,29 +108,77 @@ function loadSaves() {
 
 function writeSaves(saves) {
   localStorage.setItem(STORAGE_SAVES, JSON.stringify(saves));
-  refreshContinueButton();
 }
 
-function loadUnlockedAlbum() {
+function loadQuick() {
   try {
-    const arr = JSON.parse(localStorage.getItem(STORAGE_ALBUM) || '[]');
-    state.unlockedCgs = new Set(arr);
+    return JSON.parse(localStorage.getItem(STORAGE_QUICK) || 'null');
   } catch {
-    state.unlockedCgs = new Set();
+    return null;
   }
 }
 
-function unlockCg(cgName) {
-  if (!cgName || state.unlockedCgs.has(cgName)) return;
-  state.unlockedCgs.add(cgName);
-  localStorage.setItem(STORAGE_ALBUM, JSON.stringify(Array.from(state.unlockedCgs)));
+/**
+ * What the save screen shows for each used slot: the place and the time of the save. A save made by an
+ * earlier version of this port, which kept the whole scene, shows the place its scene was in.
+ */
+function saveHeaders() {
+  const out = {};
+  for (const [slot, rec] of Object.entries(loadSaves())) {
+    const n = Number(slot);
+    const st = rec && rec.vmState;
+    if (!(n >= 1 && n <= 99) || !st) continue;
+    const d = new Date(rec.savedAt || Date.now());
+    let place = Number.isInteger(st.place) ? st.place : -1;
+    if (place < 0) place = SAVE_PLACES.findIndex((r) => r[0] === String(st.location || '').trim());
+    out[n] = { place, year: d.getFullYear(), month: d.getMonth() + 1, day: d.getDate(), hour: d.getHours(), minute: d.getMinutes() };
+  }
+  return out;
+}
+
+// ---- The album's record ----
+function persistAlbum() {
+  localStorage.setItem(STORAGE_ALBUM, JSON.stringify([...state.seen].sort((a, b) => a - b)));
+}
+
+function loadAlbum() {
+  state.seen = new Set();
+  try {
+    for (const i of JSON.parse(localStorage.getItem(STORAGE_ALBUM) || '[]')) {
+      if (Number.isInteger(i) && i >= 0 && i < ALBUM_NAMES.length) state.seen.add(i);
+    }
+  } catch { /* ignore */ }
+  // the names an earlier version kept are looked up the way the original looks a picture up
+  try {
+    const old = JSON.parse(localStorage.getItem(STORAGE_ALBUM_NAMES) || 'null');
+    if (Array.isArray(old)) {
+      let added = false;
+      for (const name of old) added = unlockCg(name, false) || added;
+      if (added) persistAlbum();
+      localStorage.removeItem(STORAGE_ALBUM_NAMES);
+    }
+  } catch { /* ignore */ }
+}
+
+/** A picture was shown: its album entry, and the one paired with it, count as seen (sub_00406150). */
+function unlockCg(name, persist = true) {
+  const clean = String(name || '').trim();
+  const idx = albumIndex(clean);
+  if (idx < 0) return false;
+  let added = false;
+  const add = (i) => { if (i >= 0 && !state.seen.has(i)) { state.seen.add(i); added = true; } };
+  add(idx);
+  const pair = ALBUM_PAIRS[clean.replace(/\.[^.]+$/, '').toLowerCase()];
+  if (pair) add(albumIndex(pair));
+  if (added && persist) persistAlbum();
+  return added;
 }
 
 // ---- Localization Helpers ----
 const EXTRA_UI_LABELS = {
-  en: { pauseTitle: 'Paused', resume: 'Resume', returnTitle: 'Return to Title' },
-  ru: { pauseTitle: 'Пауза', resume: 'Продолжить', returnTitle: 'В главное меню' },
-  ja: { pauseTitle: 'ポーズ', resume: '再開', returnTitle: 'タイトルへ戻る' },
+  en: { returnTitle: 'Return to Title', volume: 'Volume', quickSave: 'Quick Save', quickLoad: 'Quick Load', quickSaved: 'Quick save made', albumUnlocked: 'All CGs unlocked', launch: 'Click to start', ended: 'The game has been closed. Reload the page to start it again.' },
+  ru: { returnTitle: 'В главное меню', volume: 'Громкость', quickSave: 'Быстрое сохранение', quickLoad: 'Быстрая загрузка', quickSaved: 'Сохранено', albumUnlocked: 'Все CG открыты', launch: 'Нажмите, чтобы начать', ended: 'Игра закрыта. Обновите страницу, чтобы запустить её снова.' },
+  ja: { returnTitle: 'タイトルへ戻る', volume: '音量', quickSave: 'クイックセーブ', quickLoad: 'クイックロード', quickSaved: 'セーブしました', albumUnlocked: 'CGをすべて開放しました', launch: 'クリックで開始', ended: 'ゲームを終了しました。再開するにはページを再読み込みしてください。' },
 };
 
 function t(key) {
@@ -123,19 +195,6 @@ function localizeSpeaker(rawJp) {
   return entry[state.lang] || entry.en || clean;
 }
 
-function localizeLocation(locJp, fallbackTitle = '') {
-  if (state.lang === 'ja') return locJp || fallbackTitle || '';
-  if (locJp) {
-    const entry = state.translations?.locations?.[locJp];
-    if (entry) return entry[state.lang] || entry.en || '';
-  }
-  if (fallbackTitle) {
-    const entry = state.translations?.locations?.[fallbackTitle];
-    if (entry) return entry[state.lang] || entry.en || '';
-  }
-  return '';
-}
-
 function localizeCmndLabel(labelEn, labelJp) {
   if (state.lang === 'ja') return labelJp || labelEn;
   if (state.lang === 'ru') return state.translations?.cmnd?.[labelEn] || labelEn;
@@ -148,11 +207,11 @@ function localizeChoiceLabel(labelEn, labelJp) {
   return labelEn;
 }
 
-function showToast(msg) {
+function showToast(msg, ms = 2000) {
   stageToast.textContent = msg;
   stageToast.hidden = false;
   clearTimeout(showToast._t);
-  showToast._t = setTimeout(() => { stageToast.hidden = true; }, 2000);
+  if (ms > 0) showToast._t = setTimeout(() => { stageToast.hidden = true; }, ms);
 }
 
 // ---- Dialogue line ----
@@ -160,7 +219,7 @@ function showToast(msg) {
 // no speaker name, no location label, no click marker.
 function renderCurrentDialogue() {
   const dlg = state.currentDialogue;
-  if (!dlg || state.onTitle) {
+  if (!dlg) {
     stage.clearSubtitle();
     return;
   }
@@ -217,18 +276,26 @@ function closeCmndMenu() {
 }
 
 // ---- Opening Movie ----
+// start.txt plays it after the maker logos. A click or Space / Enter / Esc ends it early, which is this
+// port's doing: whether the original lets the movie be cut short was not traced.
+let endMovie = null;
+
 function playOpeningMovie() {
+  if (endMovie) endMovie();
   return new Promise((resolve) => {
-    audio.stopAll();
     movieOverlay.hidden = false;
     openingVideo.src = '/movie/opening.mp4';
     openingVideo.currentTime = 0;
+    openingVideo.muted = false;
     openingVideo.volume = state.volumes.bgm;
 
     const cleanup = () => {
+      if (endMovie !== cleanup) return;
+      endMovie = null;
       openingVideo.pause();
       openingVideo.removeEventListener('ended', cleanup);
-      $('btn-skip-movie').removeEventListener('click', cleanup);
+      openingVideo.removeEventListener('error', cleanup);
+      movieOverlay.removeEventListener('mousedown', cleanup);
       window.removeEventListener('keydown', onKey);
       movieOverlay.hidden = true;
       resolve();
@@ -239,35 +306,17 @@ function playOpeningMovie() {
         cleanup();
       }
     };
+    endMovie = cleanup;
     openingVideo.addEventListener('ended', cleanup);
-    $('btn-skip-movie').addEventListener('click', cleanup);
+    openingVideo.addEventListener('error', cleanup);
+    movieOverlay.addEventListener('mousedown', cleanup);
     window.addEventListener('keydown', onKey);
     openingVideo.play().catch(() => {
-      // If autoplay muted required, allow user to click video or skip
+      // a browser that will not start sound yet plays the movie silently
+      openingVideo.muted = true;
+      openingVideo.play().catch(cleanup);
     });
   });
-}
-
-// ---- Title Screen ----
-async function enterTitleScreen() {
-  vm.stop();
-  state.onTitle = true;
-  state.currentDialogue = null;
-  state.currentLocation = '';
-  state.currentSceneTitle = '';
-  renderCurrentDialogue();
-  dismissChoices();
-  closeCmndMenu();
-  titleOverlay.hidden = false;
-  refreshContinueButton();
-  await stage.showTitleScreen();
-  audio.playBgm('bfit', true, true); // BAREFOOT IN THE PARK (official title screen BGM!)
-}
-
-function refreshContinueButton() {
-  const saves = loadSaves();
-  const hasAny = Object.keys(saves).length > 0;
-  $('btn-title-continue').hidden = !hasAny;
 }
 
 // ---- Script VM ----
@@ -285,10 +334,7 @@ const vm = new ScriptVM({
       state.currentDialogue = null;
       renderCurrentDialogue();
     },
-    onLocation(loc, sceneTitle) {
-      state.currentLocation = loc;
-      state.currentSceneTitle = sceneTitle;
-    },
+    onLocation() {},
     onChoices(items, opts) {
       renderChoices(items, opts);
     },
@@ -302,141 +348,185 @@ const vm = new ScriptVM({
       dismissChoices();
       closeCmndMenu();
     },
-    onUnlockCg(cgName) {
-      unlockCg(cgName);
+    onUnlockCg(name) {
+      unlockCg(name);
     },
     onWaiting() {},
-    onTitle() {
-      enterTitleScreen();
+    onScript(stem) {
+      state.script = stem;
+      refreshPortMenu();
+    },
+    // "Exit Game" of the title menu and of RESET: the program ends
+    onExit() {
+      quitGame();
+    },
+    onMovieCheck(what) {
+      // 'skip': the original's setting to leave the movie out, off as installed; 'file': is the movie there
+      return what === 'file' ? Boolean(state.info?.hasOpeningMovie) : false;
     },
     onMovie() {
       return playOpeningMovie();
     },
-    onSaveModal() {
-      return new Promise((resolve) => {
-        openSaveLoadDialog();
-        const onClose = () => {
-          dlgSaveLoad.removeEventListener('close', onClose);
-          resolve();
-        };
-        dlgSaveLoad.addEventListener('close', onClose);
-      });
+    onQuality(q) {
+      state.quality = { ...state.quality, ...q };
+      saveSettings();
     },
-    onOpenAlbum() {
-      enterTitleScreen().then(() => openAlbumDialog());
+    // the save screen's files
+    onSaveHeaders() {
+      return saveHeaders();
     },
-    onOpenSettings() {
-      enterTitleScreen().then(() => openSettingsDialog());
+    onSaveSlot(slot, data) {
+      if (!(slot >= 1 && slot <= 99)) return;
+      const saves = loadSaves();
+      saves[slot] = { savedAt: Date.now(), vmState: data };
+      writeSaves(saves);
+    },
+    onDeleteSlot(slot) {
+      const saves = loadSaves();
+      delete saves[slot];
+      writeSaves(saves);
+    },
+    onLoadSlot(slot) {
+      const rec = loadSaves()[slot];
+      return rec ? rec.vmState : null;
     },
   },
 });
 
-// ---- Side Pause Drawer (following modern-web-guidance navigation-drawer) ----
+// ---- Starting, ending, and the port's jumps ----
+/** The program's start: start.txt, from the maker logos on. */
+async function bootGame() {
+  state.started = true;
+  state.ended = false;
+  state.script = 'start';
+  stageToast.hidden = true;
+  refreshPortMenu();
+  await vm.startScript('start', '', true, { boot: true });
+}
+
+/** Everything that is waiting or playing is dropped, so that the game can be put somewhere else. */
+function teardown() {
+  if (endMovie) endMovie();
+  vm.stop();
+  dismissChoices();
+  closeCmndMenu();
+  state.currentDialogue = null;
+  renderCurrentDialogue();
+  state.ended = false;
+  stageToast.hidden = true;
+}
+
+/** Exit: the original ends at once, without asking. A page can only close itself if a script opened it. */
+function quitGame() {
+  if (endMovie) endMovie();
+  vm.stop();
+  audio.stopAll();
+  stage.resetAll();
+  state.currentDialogue = null;
+  state.ended = true;
+  refreshPortMenu();
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  window.close();
+  showToast(t('ended'), 0);
+}
+
+/** The port's way back to the title screen from anywhere (the original's own is RESET in the command menu). */
+async function returnToTitle() {
+  teardown();
+  audio.stopAll();
+  state.started = true;
+  state.script = 'starmenu';
+  refreshPortMenu();
+  await vm.startScript('starmenu', '', false, { boot: true });
+}
+
+function quickSave() {
+  if (!inGame() || !vm.script) return;
+  localStorage.setItem(STORAGE_QUICK, JSON.stringify({ savedAt: Date.now(), vmState: vm.exportState() }));
+  showToast(t('quickSaved'));
+  refreshPortMenu();
+}
+
+async function quickLoad() {
+  const rec = loadQuick();
+  if (!rec || !rec.vmState) return;
+  teardown();
+  state.started = true;
+  await vm.importState(rec.vmState);
+}
+
+// ---- The window's menu bar ----
+function toggleFullScreen() {
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  else frame.requestFullscreen?.().catch(() => {});
+}
+
+function graphicsCardName() {
+  try {
+    const gl = document.createElement('canvas').getContext('webgl');
+    const ext = gl && gl.getExtension('WEBGL_debug_renderer_info');
+    return (ext && gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) || (gl && gl.getParameter(gl.RENDERER)) || '';
+  } catch {
+    return '';
+  }
+}
+
+/** The "Version information" box: the original's texts, with what a browser can say about the display. */
+function openVersionDialog() {
+  $('dlg-version-title').textContent = 'About Girlfriend of Steel Special Edition';
+  const q = state.quality;
+  $('dlg-version-text').textContent = [
+    '   Neon Genesis Evangelion: Girlfriend of Steel Special Edition',
+    'ver 1.0',
+    '',
+    `グラフィックカード：${graphicsCardName()}`,
+    '解像度：1024 x 666',
+    `フォーマット：${window.screen.colorDepth}bit`,
+    'リフレッシュレート：',
+    `イベント テクスチャ サイズ：${QUALITY_NAMES.event[q.event]}`,
+    `フェイス テクスチャ サイズ：${QUALITY_NAMES.faceTexture[q.faceTexture]}`,
+    `フェイスの大きさ：${QUALITY_NAMES.faceScale[q.faceScale]}`,
+  ].join('\n');
+  if (!dlgVersion.open) dlgVersion.showModal();
+}
+
+// ---- The port's menu ----
+function setChecked(el, on) { el.setAttribute('aria-checked', on ? 'true' : 'false'); }
+
+function refreshPortMenu() {
+  const game = inGame();
+  document.querySelectorAll('[data-lang]').forEach((el) => setChecked(el, el.dataset.lang === state.lang));
+  document.querySelectorAll('[data-timing]').forEach((el) => setChecked(el, el.dataset.timing === state.timingMode));
+  setChecked($('pm-show-jp'), state.showJpSub);
+  setChecked($('pm-auto'), vm.autoMode);
+  setChecked($('pm-skip'), vm.skipMode);
+  $('pm-auto').disabled = !game;
+  $('pm-skip').disabled = !game;
+  $('pm-quicksave').disabled = !game;
+  $('pm-quickload').disabled = !loadQuick() || !state.started;
+  $('pm-backlog').disabled = state.backlog.length === 0;
+  $('pm-chapters').disabled = !state.started;
+  $('pm-movie').disabled = !state.started || !state.info?.hasOpeningMovie;
+  $('pm-to-title').disabled = !state.started;
+}
+
+function openPortMenu() {
+  refreshPortMenu();
+  portMenu.hidden = false;
+  portButton.setAttribute('aria-expanded', 'true');
+}
+
+function closePortMenu() {
+  portMenu.hidden = true;
+  portButton.setAttribute('aria-expanded', 'false');
+}
+
+// A dialog of the port pauses the game behind it; the original's own Version box does not.
 function syncPauseState() {
-  const anyDialogOpen = Boolean(document.querySelector('dialog[open]'));
-  if (!state.onTitle && vm.running) {
-    vm.setPaused(anyDialogOpen);
-  } else {
-    vm.setPaused(false);
-  }
+  const open = Boolean(document.querySelector('dialog.game-dialog[open]'));
+  vm.setPaused(open && vm.running);
 }
 
-function updateDrawerContext() {
-  const inGame = !state.onTitle;
-  $('drawer-playback-group').hidden = !inGame;
-  $('btn-backlog').hidden = !inGame;
-  $('btn-to-title').hidden = !inGame;
-  $('pause-drawer-title').textContent = inGame ? t('pauseTitle') : t('title');
-}
-
-let drawerHasOpened = false;
-
-async function openDrawer() {
-  if (pauseDrawer.open || !movieOverlay.hidden) return;
-  drawerHasOpened = false;
-  updateDrawerContext();
-  pauseDrawer.showModal();
-  syncPauseState();
-
-  // Fallback for browsers without scroll-initial-target support
-  if (!CSS.supports('scroll-initial-target', 'nearest')) {
-    drawerScroller.scrollTo({ left: drawerScroller.offsetWidth, behavior: 'instant' });
-    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-  }
-  drawerScroller.scrollTo({ left: 0, behavior: 'auto' });
-}
-
-function closeDrawer() {
-  if (!pauseDrawer.open) return;
-  drawerHasOpened = true;
-  drawerScroller.scrollTo({ left: drawerScroller.offsetWidth, behavior: 'auto' });
-}
-
-function closeDrawerInstant() {
-  if (!pauseDrawer.open) return;
-  drawerHasOpened = false;
-  pauseDrawer.close();
-  drawerOpenBtn.setAttribute('aria-expanded', 'false');
-  syncPauseState();
-}
-
-function setupPauseDrawer() {
-  const onDrawerOpened = () => {
-    drawerHasOpened = true;
-    drawerOpenBtn.setAttribute('aria-expanded', 'true');
-  };
-  const onDrawerClosed = () => {
-    if (!pauseDrawer.open || !drawerHasOpened) return;
-    drawerHasOpened = false;
-    pauseDrawer.close();
-    drawerOpenBtn.setAttribute('aria-expanded', 'false');
-    syncPauseState();
-  };
-
-  const visibleThreshold = 1 / Math.max(320, window.innerWidth);
-  const observer = new IntersectionObserver(
-    (entries) => {
-      const entry = entries.at(-1);
-      if (!entry) return;
-      if (entry.intersectionRatio >= 0.99) onDrawerOpened();
-      else if (entry.intersectionRatio < visibleThreshold) onDrawerClosed();
-    },
-    { root: pauseDrawer, threshold: [visibleThreshold, 0.99] },
-  );
-  observer.observe(drawerSheet);
-
-  // Backdrop fade fallback when scroll-driven animations are unsupported
-  if (!CSS.supports('animation-timeline: scroll()')) {
-    drawerScroller.addEventListener('scroll', () => {
-      const w = drawerSheet.offsetWidth || 1;
-      const ratio = Math.max(0, Math.min(1, 1 - drawerScroller.scrollLeft / w));
-      pauseDrawer.style.setProperty('--drawer-backdrop', String(ratio));
-    });
-  }
-
-  drawerOpenBtn.addEventListener('click', openDrawer);
-  drawerCloseBtn.addEventListener('click', closeDrawer);
-  $('btn-drawer-resume').addEventListener('click', closeDrawer);
-
-  // Light-dismiss when tapping outside the side sheet
-  pauseDrawer.addEventListener('click', (event) => {
-    if (!drawerSheet.contains(event.target)) closeDrawer();
-  });
-
-  // Slide out smoothly on Escape
-  pauseDrawer.addEventListener('cancel', (event) => {
-    if (event.cancelable) {
-      event.preventDefault();
-      closeDrawer();
-    }
-  });
-  pauseDrawer.addEventListener('close', () => {
-    drawerOpenBtn.setAttribute('aria-expanded', 'false');
-    syncPauseState();
-  });
-}
-
-// ---- Modals (Native <dialog> with closedby="any" + fallback) ----
 function openDialog(dlg) {
   if (!dlg.open) {
     dlg.showModal();
@@ -445,7 +535,6 @@ function openDialog(dlg) {
 }
 
 function setupDialogFallbacks() {
-  // Mandatory fallback per modern-web-guidance `dialog` & `light-dismiss-a-dialog`
   document.querySelectorAll('dialog.game-dialog').forEach((dialog) => {
     dialog.addEventListener('close', () => {
       dialog.returnValue = '';
@@ -465,7 +554,6 @@ function setupDialogFallbacks() {
     });
   }
 
-  // Range slider CSS progress fallback for browsers without accent-color
   if (!CSS.supports('accent-color', 'auto')) {
     document.querySelectorAll('input[type="range"]').forEach((slider) => {
       const sync = () => slider.style.setProperty('--progress', `${slider.value}%`);
@@ -475,102 +563,12 @@ function setupDialogFallbacks() {
   }
 }
 
-function openSaveLoadDialog() {
-  const grid = $('save-slots-grid');
-  const saves = loadSaves();
-  grid.innerHTML = '';
-
-  for (let slot = 1; slot <= SAVE_SLOT_COUNT; slot++) {
-    const rec = saves[slot];
-    const card = document.createElement('div');
-    card.className = 'save-slot-card';
-
-    const thumb = document.createElement('div');
-    thumb.className = 'save-slot-thumb';
-    if (rec?.thumb) {
-      const im = document.createElement('img');
-      im.src = rec.thumb;
-      im.alt = `Slot ${slot}`;
-      thumb.appendChild(im);
-    } else {
-      thumb.textContent = t('emptySlot');
-    }
-
-    const title = document.createElement('div');
-    title.className = 'save-slot-title';
-    title.textContent = `#${String(slot).padStart(2, '0')} · ${
-      rec ? (localizeLocation(rec.vmState.location, rec.vmState.sceneTitle) || rec.vmState.scriptStem.toUpperCase()) : t('emptySlot')
-    }`;
-
-    const meta = document.createElement('div');
-    meta.className = 'save-slot-meta';
-    meta.textContent = rec ? new Date(rec.savedAt).toLocaleString() : '—';
-
-    const actions = document.createElement('div');
-    actions.className = 'save-slot-actions';
-
-    if (!state.onTitle && vm.script) {
-      const bSave = document.createElement('button');
-      bSave.type = 'button';
-      bSave.className = 'small-btn';
-      bSave.textContent = t('saveHere');
-      bSave.onclick = () => {
-        const cur = loadSaves();
-        cur[slot] = {
-          savedAt: Date.now(),
-          thumb: stage.captureThumbnail(),
-          vmState: vm.exportState(),
-        };
-        writeSaves(cur);
-        showToast(`${t('save')} #${slot}`);
-        openSaveLoadDialog();
-      };
-      actions.appendChild(bSave);
-    }
-
-    if (rec) {
-      const bLoad = document.createElement('button');
-      bLoad.type = 'button';
-      bLoad.className = 'small-btn';
-      bLoad.textContent = t('loadSlot');
-      bLoad.onclick = async () => {
-        dlgSaveLoad.close();
-        state.onTitle = false;
-        titleOverlay.hidden = true;
-        await vm.importState(rec.vmState);
-        showToast(`${t('load')} #${slot}`);
-      };
-      actions.appendChild(bLoad);
-
-      const bDel = document.createElement('button');
-      bDel.type = 'button';
-      bDel.className = 'small-btn';
-      bDel.textContent = t('deleteSlot');
-      bDel.onclick = () => {
-        const cur = loadSaves();
-        delete cur[slot];
-        writeSaves(cur);
-        openSaveLoadDialog();
-      };
-      actions.appendChild(bDel);
-    }
-
-    card.append(thumb, title, meta, actions);
-    grid.appendChild(card);
+function openVolumeDialog() {
+  for (const [key, id] of [['voice', 'voice'], ['bgm', 'bgm'], ['se', 'se']]) {
+    const pct = Math.round(state.volumes[key] * 100);
+    $(`set-vol-${id}`).value = String(pct);
+    $(`out-vol-${id}`).textContent = `${pct}%`;
   }
-  openDialog(dlgSaveLoad);
-}
-
-function openSettingsDialog() {
-  $('set-lang').value = state.lang;
-  $('set-timing').value = state.timingMode;
-  $('set-vol-voice').value = String(Math.round(state.volumes.voice * 100));
-  $('out-vol-voice').textContent = `${Math.round(state.volumes.voice * 100)}%`;
-  $('set-vol-bgm').value = String(Math.round(state.volumes.bgm * 100));
-  $('out-vol-bgm').textContent = `${Math.round(state.volumes.bgm * 100)}%`;
-  $('set-vol-se').value = String(Math.round(state.volumes.se * 100));
-  $('out-vol-se').textContent = `${Math.round(state.volumes.se * 100)}%`;
-  $('set-show-jp').checked = state.showJpSub;
   openDialog(dlgSettings);
 }
 
@@ -634,8 +632,9 @@ function openChaptersDialog() {
     btn.append(name, tag);
     btn.onclick = async () => {
       dlgChapters.close();
-      state.onTitle = false;
-      titleOverlay.hidden = true;
+      teardown();
+      audio.stopAll();
+      state.started = true;
       // a chapter opened from this list starts as it would in the middle of a game, lines already shown
       if (!stage.subtitleSeenH) stage.subtitleSeenH = LINE_BITMAP_H;
       await vm.startScript(ch.id, ch.label === '0,0' ? '' : ch.label, true);
@@ -643,50 +642,6 @@ function openChaptersDialog() {
     list.appendChild(btn);
   }
   openDialog(dlgChapters);
-}
-
-const ALBUM_PAGE_SIZE = 24;
-
-function renderAlbumPage() {
-  const grid = $('album-grid');
-  grid.innerHTML = '';
-  const total = state.albumCgs.length;
-  const totalPages = Math.max(1, Math.ceil(total / ALBUM_PAGE_SIZE));
-  state.albumPage = Math.max(0, Math.min(totalPages - 1, state.albumPage));
-  $('album-counter').textContent = `${state.unlockedCgs.size} / ${total}`;
-  $('album-page-info').textContent = `${state.albumPage + 1} / ${totalPages}`;
-  $('btn-album-prev').disabled = state.albumPage <= 0;
-  $('btn-album-next').disabled = state.albumPage >= totalPages - 1;
-
-  const start = state.albumPage * ALBUM_PAGE_SIZE;
-  const slice = state.albumCgs.slice(start, start + ALBUM_PAGE_SIZE);
-
-  for (const cg of slice) {
-    const unlocked = state.unlockedCgs.has(cg);
-    const card = document.createElement('button');
-    card.type = 'button';
-    card.className = unlocked ? 'album-card' : 'album-card locked';
-    if (unlocked) {
-      const im = document.createElement('img');
-      im.src = `/api/img/${encodeURIComponent(cg)}`;
-      im.alt = cg.toUpperCase();
-      card.appendChild(im);
-      card.onclick = () => {
-        $('dlg-lightbox-title').textContent = cg.toUpperCase();
-        $('lightbox-img').src = `/api/img/${encodeURIComponent(cg)}`;
-        openDialog(dlgLightbox);
-      };
-    } else {
-      card.disabled = true;
-      card.textContent = '???';
-    }
-    grid.appendChild(card);
-  }
-}
-
-function openAlbumDialog() {
-  renderAlbumPage();
-  openDialog(dlgAlbum);
 }
 
 // ---- UI Language Refresh ----
@@ -699,206 +654,160 @@ function applyLanguage(newLang) {
   document.querySelectorAll('[data-i18n]').forEach((el) => {
     el.textContent = t(el.dataset.i18n);
   });
-  document.querySelectorAll('[data-lang]').forEach((el) => {
-    el.classList.toggle('active', el.dataset.lang === newLang);
-  });
-
-  updateDrawerContext();
+  refreshPortMenu();
   renderCurrentDialogue();
   if (state.pendingChoices && stage.menuActive) stage.setMenuLabels(choiceLabels(state.pendingChoices));
 }
 
 // ---- Event Bindings ----
 function bindEvents() {
-  // Language toggles (title bar & HUD)
+  // The game window. Left and right mouse buttons both end the hold after a line; while a menu or a panel
+  // of the game is waiting, the click is its own.
+  canvas.addEventListener('mousedown', (e) => {
+    if (!state.started || state.ended || e.button > 2) return;
+    if (e.button === 1) e.preventDefault();
+    if (!stage.pointerDown(e) && e.button !== 1) vm.userAdvance();
+  });
+  window.addEventListener('mouseup', (e) => stage.pointerUp(e));
+  canvas.addEventListener('wheel', (e) => {
+    if (stage.wheel(e)) e.preventDefault();
+  }, { passive: false });
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  canvas.addEventListener('auxclick', (e) => e.preventDefault());
+
+  // The window menu: three commands, as the original's menu bar has them. Exit asks nothing.
+  $('menu-exit').addEventListener('click', () => quitGame());
+  $('menu-fullscreen').addEventListener('click', () => toggleFullScreen());
+  $('menu-version').addEventListener('click', () => openVersionDialog());
+  document.addEventListener('fullscreenchange', () => { stage.fullScreen = Boolean(document.fullscreenElement); });
+  // in full screen the original's strip at the top of the picture has the two commands instead
+  stage.onBarQuit = () => quitGame();
+  stage.onBarToggle = () => toggleFullScreen();
+
+  // The port's own menu
+  portButton.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (portMenu.hidden) openPortMenu(); else closePortMenu();
+  });
+  portMenu.addEventListener('click', (e) => e.stopPropagation());
+  document.addEventListener('click', () => closePortMenu());
+
   document.querySelectorAll('[data-lang]').forEach((btn) => {
     btn.addEventListener('click', () => applyLanguage(btn.dataset.lang));
   });
-
-  // Title buttons
-  $('btn-title-start').addEventListener('click', async () => {
-    state.onTitle = false;
-    titleOverlay.hidden = true;
-    await vm.startScript('ava011', '', true);
+  document.querySelectorAll('[data-timing]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.timingMode = btn.dataset.timing;
+      vm.timingMode = state.timingMode;
+      saveSettings();
+      refreshPortMenu();
+    });
   });
-  $('btn-title-continue').addEventListener('click', async () => {
-    const saves = loadSaves();
-    const latest = Object.values(saves).sort((a, b) => b.savedAt - a.savedAt)[0];
-    if (!latest) return;
-    state.onTitle = false;
-    titleOverlay.hidden = true;
-    await vm.importState(latest.vmState);
-  });
-  $('btn-title-load').addEventListener('click', () => openSaveLoadDialog());
-  $('btn-title-chapters').addEventListener('click', () => openChaptersDialog());
-  $('btn-title-album').addEventListener('click', () => openAlbumDialog());
-  $('btn-title-movie').addEventListener('click', async () => {
-    await playOpeningMovie();
-    if (state.onTitle) audio.playBgm('bfit', true, true);
-  });
-  $('btn-title-settings').addEventListener('click', () => openSettingsDialog());
-
-  // Left and right mouse buttons both end the hold after a line; while the choice window is open the click
-  // belongs to it (right button = cancel, where the script allows one), and while the command menu waits
-  // for a button only a left click on one of its buttons does anything.
-  const stageClick = (e, rightButton) => {
-    if (state.onTitle) return;
-    if (stage.menuActive) stage.menuClick(e, rightButton);
-    else if (stage.cmndActive) { if (!rightButton) stage.cmndClick(e); }
-    else vm.userAdvance();
-  };
-  canvas.addEventListener('mousedown', (e) => {
-    if (e.button === 0) stageClick(e, false);
-    else if (e.button === 2) stageClick(e, true);
-  });
-  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-
-  // Side Drawer controls
-  $('btn-auto').addEventListener('click', (e) => {
-    vm.autoMode = !vm.autoMode;
-    e.currentTarget.classList.toggle('active', vm.autoMode);
-    if (vm.autoMode) {
-      closeDrawer();
-      vm.userAdvance();
-    }
-  });
-  $('btn-skip').addEventListener('click', (e) => {
-    vm.skipMode = !vm.skipMode;
-    e.currentTarget.classList.toggle('active', vm.skipMode);
-    if (vm.skipMode) {
-      closeDrawer();
-      vm.userAdvance();
-    }
-  });
-  $('btn-backlog').addEventListener('click', () => { closeDrawerInstant(); openBacklogDialog(); });
-  $('btn-saveload').addEventListener('click', () => { closeDrawerInstant(); openSaveLoadDialog(); });
-  $('btn-chapters').addEventListener('click', () => { closeDrawerInstant(); openChaptersDialog(); });
-  $('btn-album').addEventListener('click', () => { closeDrawerInstant(); openAlbumDialog(); });
-  $('btn-settings').addEventListener('click', () => { closeDrawerInstant(); openSettingsDialog(); });
-  $('btn-to-title').addEventListener('click', () => { closeDrawerInstant(); enterTitleScreen(); });
-  $('btn-fullscreen').addEventListener('click', () => {
-    closeDrawer();
-    const frame = document.querySelector('.viewport-frame');
-    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-    else frame.requestFullscreen?.().catch(() => {});
-  });
-
-  // Settings controls
-  $('set-lang').addEventListener('change', (e) => applyLanguage(e.target.value));
-  $('set-timing').addEventListener('change', (e) => {
-    state.timingMode = e.target.value;
-    vm.timingMode = state.timingMode;
+  $('pm-show-jp').addEventListener('click', () => {
+    state.showJpSub = !state.showJpSub;
     saveSettings();
-  });
-  $('set-vol-voice').addEventListener('input', (e) => {
-    const v = Number(e.target.value) / 100;
-    state.volumes.voice = v;
-    $('out-vol-voice').textContent = `${e.target.value}%`;
-    audio.setVolumes({ voice: v });
-    saveSettings();
-  });
-  $('set-vol-bgm').addEventListener('input', (e) => {
-    const v = Number(e.target.value) / 100;
-    state.volumes.bgm = v;
-    $('out-vol-bgm').textContent = `${e.target.value}%`;
-    audio.setVolumes({ bgm: v });
-    saveSettings();
-  });
-  $('set-vol-se').addEventListener('input', (e) => {
-    const v = Number(e.target.value) / 100;
-    state.volumes.se = v;
-    $('out-vol-se').textContent = `${e.target.value}%`;
-    audio.setVolumes({ se: v });
-    saveSettings();
-  });
-  $('set-show-jp').addEventListener('change', (e) => {
-    state.showJpSub = e.target.checked;
-    saveSettings();
+    refreshPortMenu();
     renderCurrentDialogue();
   });
+  $('pm-auto').addEventListener('click', () => {
+    vm.autoMode = !vm.autoMode;
+    closePortMenu();
+    if (vm.autoMode) vm.userAdvance();
+  });
+  $('pm-skip').addEventListener('click', () => {
+    vm.skipMode = !vm.skipMode;
+    closePortMenu();
+    if (vm.skipMode) vm.userAdvance();
+  });
+  $('pm-quicksave').addEventListener('click', () => { closePortMenu(); quickSave(); });
+  $('pm-quickload').addEventListener('click', () => { closePortMenu(); quickLoad(); });
+  $('pm-volume').addEventListener('click', () => { closePortMenu(); openVolumeDialog(); });
+  $('pm-backlog').addEventListener('click', () => { closePortMenu(); openBacklogDialog(); });
+  $('pm-chapters').addEventListener('click', () => { closePortMenu(); openChaptersDialog(); });
+  $('pm-movie').addEventListener('click', async () => {
+    closePortMenu();
+    // the game and its sound stand still while the movie is watched again
+    vm.setPaused(true);
+    await playOpeningMovie();
+    syncPauseState();
+  });
+  $('pm-to-title').addEventListener('click', () => { closePortMenu(); returnToTitle(); });
 
-  // Save JSON export / import
-  $('btn-export-saves').addEventListener('click', () => {
-    const blob = new Blob([JSON.stringify(loadSaves(), null, 2)], { type: 'application/json' });
+  for (const key of ['voice', 'bgm', 'se']) {
+    $(`set-vol-${key}`).addEventListener('input', (e) => {
+      const v = Number(e.target.value) / 100;
+      state.volumes[key] = v;
+      $(`out-vol-${key}`).textContent = `${e.target.value}%`;
+      audio.setVolumes({ [key]: v });
+      saveSettings();
+    });
+  }
+
+  // Save files in and out, as one JSON file
+  $('pm-export').addEventListener('click', () => {
+    closePortMenu();
+    const blob = new Blob([JSON.stringify({ saves: loadSaves(), quick: loadQuick(), album: [...state.seen] }, null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = 'gos-se-web-saves.json';
     a.click();
     URL.revokeObjectURL(a.href);
   });
-  $('btn-import-saves').addEventListener('click', () => $('input-import-saves').click());
+  $('pm-import').addEventListener('click', () => { closePortMenu(); $('input-import-saves').click(); });
   $('input-import-saves').addEventListener('change', async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
     try {
       const parsed = JSON.parse(await file.text());
-      writeSaves(parsed);
-      openSaveLoadDialog();
+      // a file of an earlier version is the save slots alone
+      const saves = parsed && parsed.saves && typeof parsed.saves === 'object' ? parsed.saves : parsed;
+      if (!saves || typeof saves !== 'object') throw new Error('not saves');
+      writeSaves(saves);
+      if (parsed.quick && parsed.quick.vmState) localStorage.setItem(STORAGE_QUICK, JSON.stringify(parsed.quick));
+      if (Array.isArray(parsed.album)) {
+        for (const i of parsed.album) if (Number.isInteger(i) && i >= 0 && i < ALBUM_NAMES.length) state.seen.add(i);
+        persistAlbum();
+      }
+      stage.savePanelHeaders(saveHeaders());
+      refreshPortMenu();
       showToast('Saves imported');
     } catch {
       showToast('Invalid JSON');
     }
     e.target.value = '';
   });
-
-  // Album unlock all & pagination
-  $('btn-unlock-album').addEventListener('click', () => {
-    state.albumCgs.forEach((cg) => state.unlockedCgs.add(cg));
-    localStorage.setItem(STORAGE_ALBUM, JSON.stringify(Array.from(state.unlockedCgs)));
-    renderAlbumPage();
-  });
-  $('btn-album-prev').addEventListener('click', () => {
-    if (state.albumPage > 0) {
-      state.albumPage--;
-      renderAlbumPage();
-    }
-  });
-  $('btn-album-next').addEventListener('click', () => {
-    const totalPages = Math.ceil(state.albumCgs.length / ALBUM_PAGE_SIZE);
-    if (state.albumPage < totalPages - 1) {
-      state.albumPage++;
-      renderAlbumPage();
-    }
+  $('pm-unlock').addEventListener('click', () => {
+    closePortMenu();
+    for (let i = 0; i < ALBUM_NAMES.length; i++) state.seen.add(i);
+    persistAlbum();
+    showToast(t('albumUnlocked'));
   });
 
-  // Keyboard shortcuts (Esc / Backspace toggles Side Pause Drawer; Space/Enter advances; L cycles language)
+  // Keys. The original, as installed, takes nothing from the keyboard but Esc (out of full screen), Alt+Enter
+  // and Alt+F4; its menu cannot be reached with Alt. Space / Enter for a click and L for the language are
+  // conveniences of this port.
   window.addEventListener('keydown', (e) => {
-    if (!movieOverlay.hidden) return;
-    const tag = document.activeElement?.tagName;
-    const inEditable = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
-
-    if (e.key === 'Backspace' && !inEditable) {
+    if (e.altKey && e.key === 'Enter') {
       e.preventDefault();
-      const openSubModal = document.querySelector('dialog.game-dialog[open]');
-      if (openSubModal) {
-        openSubModal.close();
-      } else if (pauseDrawer.open) {
-        closeDrawer();
-      } else {
-        openDrawer();
-      }
+      toggleFullScreen();
       return;
     }
-
-    if (e.key === 'Escape') {
-      if (!document.querySelector('dialog[open]')) {
-        e.preventDefault();
-        openDrawer();
-      }
+    if (e.key === 'Escape' && !portMenu.hidden) {
+      closePortMenu();
       return;
     }
-
+    if (!movieOverlay.hidden || !state.started || state.ended) return;
     if (document.querySelector('dialog[open]')) return;
+    const tag = document.activeElement?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
-    // A convenience of this port: Space and Enter stand for a left click. The original, as installed,
-    // takes nothing from the keyboard but Esc, Alt+Enter and Alt+F4 (its DEBUG_KEY setting is off).
     if (e.code === 'Space' || e.code === 'Enter') {
       if (tag === 'BUTTON') return;
-      if (!state.onTitle && !stage.menuActive && !stage.cmndActive) {
+      if (!stage.uiActive) {
         e.preventDefault();
         vm.userAdvance();
       }
-    } else if (e.key === 'l' || e.key === 'L') {
+    } else if ((e.key === 'l' || e.key === 'L') && !e.ctrlKey && !e.metaKey && !e.altKey) {
       const order = ['en', 'ru', 'ja'];
       const next = order[(order.indexOf(state.lang) + 1) % order.length];
       applyLanguage(next);
@@ -910,31 +819,45 @@ function bindEvents() {
 // ---- Bootstrap ----
 async function init() {
   loadSettings();
-  loadUnlockedAlbum();
+  loadAlbum();
   setupDialogFallbacks();
-  setupPauseDrawer();
   audio.setVolumes(state.volumes);
   vm.timingMode = state.timingMode;
+  vm.setQuality(state.quality);
+  stage.albumSeen = (name) => state.seen.has(albumIndex(name));
+  stage.albumSeenIndex = (index) => state.seen.has(index);
 
-  const [infoRes, trRes, subManRes, albumRes] = await Promise.all([
-    fetch('/api/info'),
-    fetch('/api/translations'),
-    fetch('/api/sub-manifest'),
-    fetch('/api/album'),
-  ]);
+  const [infoRes, trRes] = await Promise.all([fetch('/api/info'), fetch('/api/translations')]);
   state.info = await infoRes.json();
   state.translations = await trRes.json();
-  const subMan = await subManRes.json();
-  state.ruIdSet = new Set(subMan.ruIds || []);
-  const albumData = await albumRes.json();
-  state.albumCgs = albumData.cgs || [];
 
   bindEvents();
   applyLanguage(state.lang);
-  await enterTitleScreen();
+
+  // The original starts with sound the moment it is launched. A browser lets a page make sound only after
+  // the visitor has clicked or pressed a key in it, so that click is what launches the game here.
+  const launch = () => {
+    launchOverlay.removeEventListener('mousedown', launch);
+    window.removeEventListener('keydown', launchKey);
+    launchOverlay.hidden = true;
+    bootGame().catch((err) => {
+      console.error('[gos-se-web] Start failed:', err);
+      showToast(`Startup error: ${err.message}`, 0);
+    });
+  };
+  const launchKey = (e) => {
+    if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); launch(); }
+  };
+  if (navigator.userActivation && navigator.userActivation.hasBeenActive) {
+    launch();
+  } else {
+    launchOverlay.hidden = false;
+    launchOverlay.addEventListener('mousedown', launch);
+    window.addEventListener('keydown', launchKey);
+  }
 }
 
 init().catch((err) => {
   console.error('[gos-se-web] Init failed:', err);
-  $('title-status').textContent = `Startup error: ${err.message}`;
+  showToast(`Startup error: ${err.message}`, 0);
 });

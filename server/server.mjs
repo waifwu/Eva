@@ -130,12 +130,21 @@ export function createAssetStore(seDir = SE_DIR, ruDir = RU_DIR) {
   const pngCache = new LruCache(450);
   const dfsCache = new LruCache(24);
 
-  function findImageEntry(name, preferredArc) {
+  /**
+   * Where a picture is looked for. `set` is the game's EVENT_TEXTURE_SIZE setting less one (0, 1 or 2): the
+   * original tries the 1894-wide set only at 2, the 1024-wide set at 1 and 2, and the 740-wide set always
+   * (sub_00432bf0); the sets it would not try come last here, so that a picture is still found. `only` keeps
+   * the search to `preferredArc` (the title's picture is always the 740-wide one).
+   */
+  function findImageEntry(name, preferredArc, set = null, only = false) {
     const key = name.replace(/\.[^.]+$/, '').toLowerCase();
     const bmpName = `${key}.bmp`;
-    const order = preferredArc
-      ? [preferredArc, 'eve1024', 'event', 'eve2048', 'bg02', 'frame', 'stafroll']
-      : ['eve1024', 'event', 'eve2048', 'bg02', 'frame', 'stafroll'];
+    const sets = set === 2 ? ['eve2048', 'eve1024', 'event']
+      : set === 1 ? ['eve1024', 'event', 'eve2048']
+        : set === 0 ? ['event', 'eve1024', 'eve2048']
+          : ['eve1024', 'event', 'eve2048'];
+    const rest = [...sets, 'bg02', 'frame', 'stafroll'];
+    const order = only && preferredArc ? [preferredArc] : preferredArc ? [preferredArc, ...rest] : rest;
     for (const arc of order) {
       const idx = lb5[arc];
       if (!idx) continue;
@@ -151,6 +160,19 @@ export function createAssetStore(seDir = SE_DIR, ruDir = RU_DIR) {
     return null;
   }
 
+  /**
+   * The largest set holding `name` as a picture or a film: 2 (eve2048 / film2048), 1 (eve1024 / film1024),
+   * 0 (event), -1 none. The album's captions name a picture's size from it (0x406500 on).
+   */
+  function getImageTier(name) {
+    const key = name.replace(/\.[^.]+$/, '').toLowerCase();
+    const has = (arc, ext) => !!(lb5[arc] && lb5[arc].map.get(`${key}.${ext}`));
+    if (has('eve2048', 'bmp') || has('film2048', 'zdf')) return 2;
+    if (has('eve1024', 'bmp') || has('film1024', 'zdf')) return 1;
+    if (has('event', 'bmp') || has('event', 'zdf')) return 0;
+    return -1;
+  }
+
   function decodeEntry(entry) {
     const fd = fds.get(entry.lb5Path);
     const buf = readSlice(fd, entry.offset, entry.size);
@@ -161,11 +183,12 @@ export function createAssetStore(seDir = SE_DIR, ruDir = RU_DIR) {
     const arc = opts.arc || '';
     const keyMode = opts.key || 'none';
     const maskName = opts.mask || '';
-    const cacheKey = `img:${arc}:${name.toLowerCase()}:${keyMode}:${maskName.toLowerCase()}`;
+    const set = [0, 1, 2].includes(opts.set) ? opts.set : null;
+    const cacheKey = `img:${arc}:${set ?? ''}:${opts.only ? 1 : 0}:${name.toLowerCase()}:${keyMode}:${maskName.toLowerCase()}`;
     const hit = pngCache.get(cacheKey);
     if (hit) return hit;
 
-    const entry = findImageEntry(name, arc || undefined);
+    const entry = findImageEntry(name, arc || undefined, set, !!opts.only);
     if (!entry) return null;
     const img = decodeEntry(entry);
     let rgba = img.rgba;
@@ -187,8 +210,9 @@ export function createAssetStore(seDir = SE_DIR, ruDir = RU_DIR) {
   }
 
   /**
-   * `set` names the face set to look in first ('face', 'face512' or 'face1024'), as the game's
-   * FACE_TEXTURE_SIZE setting does; without it the largest set that has the picture is used.
+   * `set` names the face set the game's FACE_TEXTURE_SIZE setting selects ('face', 'face512' or 'face1024').
+   * The original then tries that set and the smaller ones (sub_0042ff30); the larger ones come last here so
+   * that a picture is still found. Without `set` the largest set that has the picture is used.
    */
   function getFacePng(name, set = '') {
     const key = name.replace(/\.[^.]+$/, '').toLowerCase();
@@ -199,7 +223,8 @@ export function createAssetStore(seDir = SE_DIR, ruDir = RU_DIR) {
     if (hit) return hit;
 
     let entry = null;
-    for (const arc of first ? [first, ...order] : order) {
+    const from = order.indexOf(first);
+    for (const arc of first ? [...order.slice(from), ...order.slice(0, from).reverse()] : order) {
       entry = lb5[arc]?.map.get(key) || null;
       if (entry) break;
     }
@@ -211,14 +236,20 @@ export function createAssetStore(seDir = SE_DIR, ruDir = RU_DIR) {
     return result;
   }
 
-  function getZdf(name) {
+  function getZdf(name, set = 2) {
     const key = name.replace(/\.[^.]+$/, '').toLowerCase();
-    const cached = dfsCache.get(key);
+    const cacheKey = `${set}:${key}`;
+    const cached = dfsCache.get(cacheKey);
     if (cached) return cached;
 
     const zdfName = `${key}.zdf`;
-    let entry = lb5.film1024.map.get(zdfName) || lb5.film2048.map.get(zdfName)
-      || lb5.film1024.map.get(key) || lb5.film2048.map.get(key);
+    // The sets the picture setting allows, largest first, as the original looks for a film; the 1894-wide
+    // set only holds a few films.
+    let entry = null;
+    for (const arc of set >= 2 ? ['film2048', 'film1024'] : set === 1 ? ['film1024'] : []) {
+      entry = lb5[arc]?.map.get(zdfName) || lb5[arc]?.map.get(key) || null;
+      if (entry) break;
+    }
     if (!entry) {
       const cand = lb5.event.map.get(zdfName) || lb5.event.map.get(key);
       if (cand) {
@@ -240,12 +271,12 @@ export function createAssetStore(seDir = SE_DIR, ruDir = RU_DIR) {
       frames: decoded.frames,
       framePngs: new Array(decoded.numFrames).fill(null),
     };
-    dfsCache.set(key, record);
+    dfsCache.set(cacheKey, record);
     return record;
   }
 
-  function getZdfFramePng(name, idx) {
-    const zdf = getZdf(name);
+  function getZdfFramePng(name, idx, set = 2) {
+    const zdf = getZdf(name, set);
     if (!zdf || idx < 0 || idx >= zdf.numFrames) return null;
     if (!zdf.framePngs[idx]) {
       zdf.framePngs[idx] = encodePng(zdf.width, zdf.height, zdf.frames[idx], 4);
@@ -308,6 +339,7 @@ export function createAssetStore(seDir = SE_DIR, ruDir = RU_DIR) {
     translations,
     albumCgs,
     getImagePng,
+    getImageTier,
     getFacePng,
     getZdf,
     getZdfFramePng,
@@ -486,12 +518,17 @@ export function startServer(port = PORT) {
         return sendJson(res, parsed);
       }
 
+      if (p.startsWith('/api/imgtier/')) {
+        return sendJson(res, { tier: store.getImageTier(p.slice('/api/imgtier/'.length)) });
+      }
+
       if (p.startsWith('/api/img/')) {
         const name = p.slice('/api/img/'.length);
         const arc = url.searchParams.get('arc') || '';
         const key = url.searchParams.get('key') || 'none';
         const mask = url.searchParams.get('mask') || '';
-        const img = store.getImagePng(name, { arc, key, mask });
+        const set = url.searchParams.has('set') ? Number.parseInt(url.searchParams.get('set'), 10) : null;
+        const img = store.getImagePng(name, { arc, key, mask, set, only: url.searchParams.get('only') === '1' });
         if (!img) {
           res.writeHead(404);
           res.end(`Image not found: ${name}`);
@@ -532,8 +569,10 @@ export function startServer(port = PORT) {
       if (p.startsWith('/api/zdf/')) {
         const rest = p.slice('/api/zdf/'.length).split('/');
         const name = rest[0];
+        const setArg = Number.parseInt(url.searchParams.get('set') ?? '2', 10);
+        const set = [0, 1, 2].includes(setArg) ? setArg : 2;
         if (rest[1] === 'meta') {
-          const zdf = store.getZdf(name);
+          const zdf = store.getZdf(name, set);
           if (!zdf) return sendJson(res, { error: `ZDF not found: ${name}` }, 404);
           return sendJson(res, {
             name,
@@ -547,7 +586,7 @@ export function startServer(port = PORT) {
         }
         if (rest[1] === 'frame' && rest[2] !== undefined) {
           const idx = Number.parseInt(rest[2], 10);
-          const png = store.getZdfFramePng(name, idx);
+          const png = store.getZdfFramePng(name, idx, set);
           if (!png) {
             res.writeHead(404);
             res.end(`ZDF frame not found: ${name}/${idx}`);

@@ -147,7 +147,17 @@ function evalExpr(exprStr, vars, arrays) {
   return parseOr();
 }
 
+import { SAVE_PLACES } from './panel-data.js';
+
 const TICK_MS = 10;          // one script timer tick
+
+// The lists of the settings screen (name tables 0x4f0f14, 0x4f0f20, 0x4f0f2c).
+const QUALITY = {
+  event: ['740x400pixel', '1024x554pixel', '1894x1024pixel'],
+  faceTexture: ['160x180pixel', '228x256pixel', '455x512pixel'],
+  faceScale: ['大', '中', '小', '極小'],
+};
+const BACK_LABEL = '戻る'; // first item of each of those lists, fixed in the program (0x4efbe0)
 const TIMER_PERIOD_MS = 14;  // period of the engine's multimedia timer (timeSetEvent at 0x456837)
 
 export class ScriptVM {
@@ -208,6 +218,26 @@ export class ScriptVM {
     this.pendingSelects = [];
     this.pendingCmnd = this._emptyCmnd();
     this.cmndMode = 1; // 1: the menu shows the talk button, 2: the think button (%cmnd.new / %cmnd.new2)
+
+    // What a save made on the save screen records (sub_00431450): the last `☆` line that ran, with its
+    // script, and the place it names as a row of the save screen's place table; and the music last asked
+    // for by name. A load starts again from that line.
+    this.savePoint = null;
+    this.placeIndex = 0;
+    this.musicName = '';
+    this._albumC1 = -1;
+
+    // The picture-quality settings of the settings screen, as indexes into its lists (the game keeps them
+    // in its ini file: EVENT_TEXTURE_SIZE, FACE_TEXTURE_SIZE, FACE_SCALE, each one more than the index).
+    this.quality = { event: 2, faceTexture: 0, faceScale: 2 };
+  }
+
+  setQuality(q) {
+    for (const k of Object.keys(this.quality)) {
+      const v = Number(q?.[k]);
+      if (Number.isInteger(v) && v >= 0 && v < QUALITY[k].length) this.quality[k] = v;
+    }
+    if (this.stage.setQuality) this.stage.setQuality(this.quality);
   }
 
   /** Targets of the command menu: one list per button; talk and think share one (sub_0041d6c0). */
@@ -238,9 +268,7 @@ export class ScriptVM {
     return out;
   }
 
-  async fetchScript(name) {
-    const stem = String(name || '').replace(/\.[^.]+$/, '').toLowerCase();
-    if (this.scriptCache.has(stem)) return this.scriptCache.get(stem);
+  async _fetchRaw(stem) {
     let data;
     if (this.loadScript) {
       data = await this.loadScript(stem);
@@ -250,8 +278,47 @@ export class ScriptVM {
       if (!res.ok) throw new Error(`Failed to fetch script: ${stem}`);
       data = await res.json();
     }
-    this.scriptCache.set(stem, data);
     return data;
+  }
+
+  /**
+   * A script as the original runs it: with saveload.txt joined on behind it ("merged automatically at the
+   * end of every script", its header says), so the labels of the save screen and of the RESET question
+   * can be called from anywhere. A script's own instructions keep their numbers, which saves rely on; an
+   * `eof` instruction between the two parts stops a script that runs off its own end.
+   */
+  async fetchScript(name) {
+    const stem = String(name || '').replace(/\.[^.]+$/, '').toLowerCase();
+    if (this.scriptCache.has(stem)) return this.scriptCache.get(stem);
+    const data = await this._fetchRaw(stem);
+    let merged = data;
+    if (stem !== 'saveload') {
+      if (!this.saveloadScript) this.saveloadScript = await this._fetchRaw('saveload');
+      const tail = this.saveloadScript;
+      const off = data.instructions.length + 1;
+      const shifted = tail.instructions.map((ins) => {
+        // the save screen's `○` labels are plain labels, not the scene names the port reads from them
+        if (ins.op === 'scene_marker' || ins.op === 'savepoint') return { op: 'nop', indent: ins.indent, lineNo: ins.lineNo, tail: true };
+        const c = { ...ins, tail: true };
+        if (c.op === 'if') c.endIdx += off;
+        if (c.op === 'loop') c.startIdx += off;
+        return c;
+      });
+      const add = (own, extra) => {
+        const out = { ...own };
+        for (const [k, v] of Object.entries(extra || {})) if (!(k in out)) out[k] = v + off;
+        return out;
+      };
+      merged = {
+        ...data,
+        ownLength: data.instructions.length,
+        instructions: [...data.instructions, { op: 'eof', indent: 0, lineNo: 0 }, ...shifted],
+        labels: add(data.labels, tail.labels),
+        normalizedLabels: add(data.normalizedLabels, tail.normalizedLabels),
+      };
+    }
+    this.scriptCache.set(stem, merged);
+    return merged;
   }
 
   resolveLabel(script, target) {
@@ -268,11 +335,13 @@ export class ScriptVM {
     this.runToken++;
     this.running = false;
     this.paused = false;
+    this._pauseStartedMs = 0; // the pause ends with the run; left set, it would hold the next script's stopwatch
     this.autoMode = false;
     this.skipMode = false;
     this.onKeyJumpTarget = null;
     this._clearWaiters();
     this.stage.releaseWaits();
+    if (this.stage.abortUi) this.stage.abortUi();
     if (this.stage.setPaused) this.stage.setPaused(false);
     this.cb.onWaiting(false);
     this.cb.onHideOverlays();
@@ -298,7 +367,12 @@ export class ScriptVM {
     this._cmndResolve = null;
   }
 
-  async startScript(scriptName, startLabel = '', resetVars = false) {
+  /**
+   * Starts a script. `boot` is the program's own start (start.txt): nothing is prepared for it. Otherwise
+   * it is this port entering a scene directly, which first puts the stage in the state the title script
+   * leaves behind.
+   */
+  async startScript(scriptName, startLabel = '', resetVars = false, { boot = false } = {}) {
     this.stop();
     const token = this.runToken;
     if (resetVars) {
@@ -315,16 +389,24 @@ export class ScriptVM {
     this.pendingSelects = [];
     this.pendingCmnd = this._emptyCmnd();
     this.cmndMode = 1;
+    this.savePoint = null;
+    if (resetVars) { this.placeIndex = 0; this.musicName = ''; }
     this.currentDialogue = null;
     this.cb.onClearDialogue();
-    this.stage.enterGameMode();
-    this.stage.clearAllGameplayLayers();
     this.audio.stop('voice');
     this.audio.stop('se1');
     this.audio.stop('se2');
-    // The original reaches a scene from its title script, which has already started the stopwatch.
-    this._setStopwatch(0);
-    this.timerRunning = true;
+    if (boot) {
+      if (this.stage.resetAll) this.stage.resetAll();
+      this.audio.stop('music');
+      this._setStopwatch(0);
+      this.timerRunning = false;
+    } else {
+      this.stage.clearAllGameplayLayers();
+      // The original reaches a scene from its title script, which has already started the stopwatch.
+      this._setStopwatch(0);
+      this.timerRunning = true;
+    }
     this.timerBase = 0;
     this.loopCut = null;
 
@@ -335,6 +417,7 @@ export class ScriptVM {
     if (token !== this.runToken) return;
 
     this.script = sc;
+    if (this.cb.onScript) this.cb.onScript(String(sc.stem || scriptName).replace(/\.[^.]+$/, '').toLowerCase());
     this.pc = 0;
     if (startLabel) {
       const idx = this.resolveLabel(sc, startLabel);
@@ -478,17 +561,28 @@ export class ScriptVM {
     });
   }
 
-  /** Holds the script for `ms` of unpaused time. */
-  _hold(ms, token, clickEnds = false) {
-    if (ms <= 0) return Promise.resolve('time');
+  /**
+   * Holds the script for `ms` of unpaused time, counted in whole 14 ms timer periods as the original counts
+   * it. The original's periods come from one free-running timer, so a hold that follows another one starts
+   * on the period the first ended on. Here every hold polls on its own, so the time a poll came late (or
+   * early) is carried into the next hold; otherwise a run of holds would drift by a few ms each.
+   */
+  async _hold(ms, token, clickEnds = false) {
+    if (ms <= 0) return 'time';
+    const HALF = TIMER_PERIOD_MS / 2;
     let last = this.clock.now();
-    let left = ms;
-    return this._waitFor(() => {
+    let left = Math.ceil(ms / TIMER_PERIOD_MS) * TIMER_PERIOD_MS;
+    const off = this._holdEnd === undefined ? NaN : last - this._holdEnd; // how late this hold starts
+    if (Math.abs(off) < TIMER_PERIOD_MS) left -= off;
+    this._holdEnd = undefined;
+    const reason = await this._waitFor(() => {
       const now = this.clock.now();
       if (!this.paused) left -= now - last;
       last = now;
-      return left <= 0;
+      return left <= HALF;
     }, token, clickEnds);
+    if (reason === 'time') this._holdEnd = last + left; // the moment this hold was due to end
+    return reason;
   }
 
   _waitVoiceEnd(token) {
@@ -538,15 +632,13 @@ export class ScriptVM {
     let opsSinceYield = 0;
 
     while (this.running && token === this.runToken && this.script) {
-      if (this.pc < 0 || this.pc >= this.script.instructions.length) {
-        // End of script reached cleanly -> return to Title
-        this.running = false;
-        this.cb.onTitle();
-        return;
-      }
-
-      const ins = this.script.instructions[this.pc];
+      // A script that runs off its end would run on into the save screen's part; none does. Here it goes
+      // back to the title.
+      const past = this.pc < 0 || this.pc >= this.script.instructions.length;
+      let ins = past ? { op: 'eof', lineNo: 0 } : this.script.instructions[this.pc];
       this.pc++;
+      if (ins.op === 'nop') continue;
+      if (ins.op === 'eof') ins = { op: 'load', target: 'starmenu', lineNo: ins.lineNo };
 
       opsSinceYield++;
       if (opsSinceYield >= 80) {
@@ -558,6 +650,10 @@ export class ScriptVM {
       try {
         if (ins.op === 'savepoint') {
           this.location = ins.location;
+          // a place the table does not have leaves the place as it was
+          const row = SAVE_PLACES.findIndex((r) => r[0] === String(ins.location || '').trim());
+          if (row >= 0) this.placeIndex = row;
+          this.savePoint = { stem: this.script.stem, pc: this.pc - 1, place: this.placeIndex };
           this.cb.onLocation(this.location, this.sceneTitle);
           continue;
         }
@@ -625,16 +721,6 @@ export class ScriptVM {
         }
 
         if (ins.op === 'call') {
-          // Intercept saveload system calls cleanly via our native UI modal!
-          const norm = normalizeLabel(ins.target);
-          if (norm === 'システム' || norm === normalizeLabel('システムオープニング') || norm === 'SaveLoadMain') {
-            await this.cb.onSaveModal();
-            continue;
-          }
-          if (norm === 'システムリセット') {
-            if ((await this._systemReset(token)) !== 'resume') return;
-            continue;
-          }
           const idx = this.resolveLabel(this.script, ins.target);
           if (idx >= 0) {
             this.callStack.push(this.pc);
@@ -665,21 +751,6 @@ export class ScriptVM {
 
         if (ins.op === 'load') {
           const targetStem = ins.target.replace(/\.[^.]+$/, '').toLowerCase();
-          if (targetStem === 'starmenu' || targetStem === 'start') {
-            this.running = false;
-            this.cb.onTitle();
-            return;
-          }
-          if (targetStem === 'testalbum2') {
-            this.running = false;
-            this.cb.onOpenAlbum();
-            return;
-          }
-          if (targetStem === 'system01') {
-            this.running = false;
-            this.cb.onOpenSettings();
-            return;
-          }
           const nextSc = await this.fetchScript(targetStem);
           if (token !== this.runToken) return;
           this.script = nextSc;
@@ -687,12 +758,14 @@ export class ScriptVM {
           this.callStack = [];
           this.onKeyJumpTarget = null;
           hadRecentDialogue = false;
+          if (this.cb.onScript) this.cb.onScript(targetStem);
           continue;
         }
 
         if (ins.op === 'end') {
+          // `end` closes the program (0x41b9xx posts the quit message)
           this.running = false;
-          this.cb.onTitle();
+          if (this.cb.onExit) this.cb.onExit();
           return;
         }
 
@@ -705,21 +778,29 @@ export class ScriptVM {
           continue;
         }
 
-        if (ins.op === 'select' || ins.op === 'selectCancel' || ins.op === 'select02' || ins.op === 'select02can') {
+        if (ins.op === 'select02' || ins.op === 'select02can') {
+          // the row of boxes of the title and settings screens; the list ends at the first empty label
+          const blank = ins.options.findIndex((label) => !String(label ?? '').length);
+          const labels = (blank >= 0 ? ins.options.slice(0, blank) : ins.options).slice(0, 40).map(String);
+          const r = await this._select02(labels, { cancel: ins.op === 'select02can' });
+          if (token !== this.runToken) return;
+          this.vars['select02.number'] = r;
+          continue;
+        }
+
+        if (ins.op === 'select' || ins.op === 'selectCancel') {
           // the list ends at the first empty label, and at twelve (sub_00413360)
           const blank = ins.options.findIndex((label) => !String(label ?? '').length);
           const options = (blank > 0 ? ins.options.slice(0, blank) : ins.options).slice(0, 12);
           const items = options.map((label, i) => ({ index: i + 1, labelEn: label, labelJp: label }));
-          const cancel = ins.op === 'selectCancel' || ins.op === 'select02can';
+          const cancel = ins.op === 'selectCancel';
           const chosenIdx = await new Promise((resolve) => {
             this._blocks(); this._choiceResolve = resolve;
             this.cb.onChoices(items, { cancel });
           });
           if (token !== this.runToken) return;
           // a right-click cancel gives 999 (sub_00411f40)
-          const number = chosenIdx < 0 ? 999 : chosenIdx + 1;
-          this.vars['select.number'] = number;
-          this.vars['select02.number'] = number;
+          this.vars['select.number'] = chosenIdx < 0 ? 999 : chosenIdx + 1;
           continue;
         }
 
@@ -730,6 +811,53 @@ export class ScriptVM {
         console.error(`[VM] Error at ${this.script?.stem}:${ins.lineNo}`, ins, err);
       }
     }
+  }
+
+  /** Opens the select02 row and waits for its answer: the item's number from 1, or 999 for a cancel. */
+  async _select02(labels, opts) {
+    this._blocks();
+    if (!this.stage.select02Open) return opts.cancel ? 999 : 1;
+    const r = await this.stage.select02Open(labels, opts);
+    return r === null || r === undefined ? 999 : r;
+  }
+
+  /** One of the settings lists: "back" first, then the choices with the current one starred (0x41c0f0 on). */
+  async _qualityList(kind, token) {
+    const names = kind === 'resolution' ? ['1024 x 666  '] : QUALITY[kind];
+    const current = kind === 'resolution' ? 0 : this.quality[kind];
+    const labels = [BACK_LABEL, ...names.map((n, i) => (i === current ? `${n} *` : n))];
+    const r = await this._select02(labels, { cancel: true, big: true });
+    if (token !== this.runToken) return;
+    if (r === 1 || r === 999 || r - 2 >= names.length) { this.vars['select02.number'] = 999; return; }
+    this.vars['select02.number'] = r - 1;
+    if (kind === 'resolution') return; // the one size this port draws
+    this.quality[kind] = r - 2;
+    if (this.stage.setQuality) this.stage.setQuality(this.quality);
+    if (this.cb.onQuality) this.cb.onQuality({ ...this.quality });
+  }
+
+  _numArg(arg) {
+    const v = Number.parseFloat(String(arg ?? '').trim());
+    if (Number.isFinite(v)) return v;
+    const e = Number(evalExpr(arg, this.vars, this.arrays));
+    return Number.isFinite(e) ? e : 0;
+  }
+
+  /**
+   * Where the game is, as a save records it. A save is made from the save screen, whose lines are joined on
+   * behind every script: the place to come back to is the line of the script itself that led there. That
+   * is the command menu's wait, which shows the menu again after a load.
+   */
+  _gamePosition() {
+    const own = this.script?.ownLength ?? Infinity;
+    const pc = Math.max(0, this.pc - 1);
+    if (pc <= own) return { pc, callStack: [...this.callStack] };
+    let j = -1;
+    for (let i = this.callStack.length - 1; i >= 0; i--) if (this.callStack[i] <= own) { j = i; break; }
+    if (j < 0) return { pc: 0, callStack: [] };
+    const back = this.callStack[j];
+    const before = this.script.instructions[back - 1];
+    return { pc: before && before.cmd === '%cmnd.wait' ? back - 1 : back, callStack: this.callStack.slice(0, j) };
   }
 
   _intArg(arg) {
@@ -749,7 +877,8 @@ export class ScriptVM {
     // A picture command returns once the picture is loaded and its fade has started; nothing waits for a
     // fade to end, and nothing here touches the dialogue line (sub_0041a770, sub_00419a10).
     if (cmd === '%s' || cmd === 'bg.open' || cmd === 'bg.load') {
-      if (args[0] && (await this.stage.bgOpen(args[0]))) this.cb.onUnlockCg(args[0].toLowerCase());
+      // the background layer is the one loader that does not mark its picture as seen in the album
+      if (args[0]) await this.stage.bgOpen(args[0]);
       return hadRecentDialogue;
     }
     if (cmd === '%s.clear' || cmd === 'bg.close') {
@@ -784,7 +913,56 @@ export class ScriptVM {
       return hadRecentDialogue;
     }
     if (cmd === 'bg02.open' || cmd === 'bg02.load') {
-      if (args[0]) await this.stage.bg02Open(args[0]);
+      // marks the picture as seen in the album (0x40adad); bg02.load is the same without the spin reset
+      if (args[0] && (await this.stage.bg02Open(args[0], { keepSpin: cmd === 'bg02.load' }))) this.cb.onUnlockCg(args[0]);
+      return hadRecentDialogue;
+    }
+    if (cmd === 'bg02.SetUserMatrix' || cmd === 'bg03.SetUserMatrix') {
+      const v = [0, 1, 2, 3, 4, 5].map((i) => this._numArg(args[i]));
+      if (this.stage.layerSetUserMatrix) this.stage.layerSetUserMatrix(cmd.slice(0, 4), v);
+      return hadRecentDialogue;
+    }
+    if (cmd === 'bg02.ResetUserMatrix' || cmd === 'bg03.ResetUserMatrix') {
+      if (this.stage.layerSetUserMatrix) this.stage.layerSetUserMatrix(cmd.slice(0, 4), null);
+      return hadRecentDialogue;
+    }
+    if (cmd === 'bg02.SetRenzokuRotateZ' || cmd === 'bg02.ResetRenzokuRotateZ') {
+      if (this.stage.layerSetSpin) this.stage.layerSetSpin(cmd === 'bg02.SetRenzokuRotateZ' ? this._numArg(args[0]) : null);
+      return hadRecentDialogue;
+    }
+    if (cmd === 'bg02.SetRotateZ') {
+      if (this.stage.layerSetRotateZ) this.stage.layerSetRotateZ(this._intArg(args[0]));
+      return hadRecentDialogue;
+    }
+    if (cmd === 'bg02.SetResize' || cmd === 'bg03.SetResize') {
+      if (this.stage.layerSetResize) this.stage.layerSetResize(cmd.slice(0, 4), this._numArg(args[0]), this._numArg(args[1]));
+      return hadRecentDialogue;
+    }
+    if (cmd === 'bg02.SetPictureAnimeMode' || cmd === 'bg03.SetPictureAnimeMode') {
+      if (this.stage.layerSetAnime) {
+        this.stage.layerSetAnime(cmd.slice(0, 4), this._intArg(args[0]), this._intArg(args[1]), this._numArg(args[2]), this._numArg(args[3]));
+      }
+      return hadRecentDialogue;
+    }
+    if (cmd === 'bg03.open') {
+      if (this.stage.bg03Open) await this.stage.bg03Open();
+      return hadRecentDialogue;
+    }
+    if (cmd === 'bg03.close') {
+      if (this.stage.bg03Close) this.stage.bg03Close();
+      return hadRecentDialogue;
+    }
+    if (cmd === 'FSystem') {
+      if (this.stage.fsystem) await this.stage.fsystem(this._intArg(args[0]));
+      return hadRecentDialogue;
+    }
+    if (cmd === 'dd.bg.color') {
+      if (this.stage.setClearColor) this.stage.setClearColor(this._intArgs(args));
+      return hadRecentDialogue;
+    }
+    if (cmd === 'framewait') {
+      // N rendered frames (sub_0041bbc0 family); not a wait a click may shorten
+      await this._hold(this.skipMode ? 0 : this._intArg(args[0]) * TIMER_PERIOD_MS, token, false);
       return hadRecentDialogue;
     }
     if (cmd === 'bg02.overlap' || cmd === 'bg02.overlapQuick' || cmd === 'bg02.overlapTimeStep') {
@@ -815,7 +993,7 @@ export class ScriptVM {
     if (cmd === '%event') {
       if (args[0]) {
         await this.stage.eventOpen(args[0]);
-        this.cb.onUnlockCg(args[0].toLowerCase());
+        this.cb.onUnlockCg(args[0]);
       }
       return hadRecentDialogue;
     }
@@ -860,11 +1038,21 @@ export class ScriptVM {
       return hadRecentDialogue;
     }
     if (cmd === 'music.play') {
-      if (args[0]) this.audio.play('music', args[0], this._intArg(args[1]) !== 0);
+      if (args[0]) {
+        this.musicName = args[0];
+        this.audio.play('music', args[0], this._intArg(args[1]) !== 0);
+      }
       return hadRecentDialogue;
     }
     if (cmd === 'music.continue') {
-      if (args[0]) this.audio.continueMusic(args[0], this._intArg(args[1]) !== 0);
+      if (args[0]) {
+        this.musicName = args[0];
+        this.audio.continueMusic(args[0], this._intArg(args[1]) !== 0);
+      }
+      return hadRecentDialogue;
+    }
+    if (cmd === 'music.default') {
+      this.musicName = '';
       return hadRecentDialogue;
     }
     if (cmd === '%sound.play' || cmd === 'voice.play') {
@@ -953,7 +1141,10 @@ export class ScriptVM {
 
     // ---- %selSpeed: pan, shake and flip of the created pictures (sub_004258a0) ----
     if (cmd === '%selSpeed.Create' || cmd === '%selCreate') {
-      if (args[0]) await this.stage.selCreate(args[0]);
+      if (args[0]) {
+        await this.stage.selCreate(args[0]);
+        this.cb.onUnlockCg(args[0]); // sub_00435060
+      }
       return hadRecentDialogue;
     }
     if (cmd === '%selSpeed.DeleteAll') {
@@ -1043,6 +1234,7 @@ export class ScriptVM {
     }
     if (cmd === '%sprite.loadCOPY' || cmd === '%sprite.loadCOPY2') {
       await this.stage.spriteLoad('COPY', args[0]);
+      if (args[0]) this.cb.onUnlockCg(args[0]); // sub_00436390
       this.vars.spriteLoadPAINTCount = (this.vars.spriteLoadPAINTCount || 0) + 1;
       return hadRecentDialogue;
     }
@@ -1052,11 +1244,13 @@ export class ScriptVM {
     }
     if (cmd === '%sprite.loadPAINT' || cmd === '%sprite.loadPAINT2') {
       await this.stage.spriteLoad('PAINT', args[0]);
+      if (args[0]) this.cb.onUnlockCg(args[0]);
       this.vars.spriteLoadPAINTCount = (this.vars.spriteLoadPAINTCount || 0) + 1;
       return hadRecentDialogue;
     }
     if (cmd === '%sprite.loadPaintAndMask' || cmd === '%sprite.loadPaintAndMask2') {
       await this.stage.spriteLoad('PAINT_MASK', args[0], args[1]);
+      if (args[0]) this.cb.onUnlockCg(args[0]); // sub_004365d0
       return hadRecentDialogue;
     }
     if (cmd === '%sprite.SetRenderStateModeBlendOneAll') {
@@ -1124,6 +1318,7 @@ export class ScriptVM {
     if (cmd === '%film.load' || cmd === '%film.load2' || cmd === '%film.addload') {
       // load2's two extra numbers (decoder choice, texture edges) change nothing here (sub_00405b90)
       await this.stage.filmLoad(args[0], { add: cmd === '%film.addload' });
+      if (args[0]) this.cb.onUnlockCg(args[0]); // 0x405c5d, 0x405d2b
       return hadRecentDialogue;
     }
     if (cmd === '%film.ON' || cmd === '%film.OFF') {
@@ -1281,10 +1476,10 @@ export class ScriptVM {
         }
       }
 
-      // a jump needs its label; the system entry and RESET do not go through the script here
-      const jumps = !!entry && verb !== 'system' && verb !== 'reset';
-      const idx = jumps ? this.resolveLabel(this.script, entry.target) : -1;
-      if (!entry || (jumps && idx < 0)) {
+      // RESET calls a fixed label of the save screen's script (0x41d5a2)
+      const target = verb === 'reset' ? 'システムリセット' : entry ? entry.target : '';
+      const idx = entry ? this.resolveLabel(this.script, target) : -1;
+      if (!entry || idx < 0) {
         // nothing to do, cancelled, or no such label: the wait line runs again (0x41bb43)
         this.pc -= 1;
         return false;
@@ -1292,17 +1487,7 @@ export class ScriptVM {
 
       // the menu goes away before the jump and comes back at the next wait
       this.cb.onCmndClose();
-      if (verb === 'reset') {
-        await this._systemReset(token);
-        return false;
-      }
-      if (verb === 'system') {
-        // The system entry calls the save / load screen, which here is the port's own dialog; the script
-        // then goes on with the line after the wait, as it does after the original's `return`.
-        await this.cb.onSaveModal();
-        return false;
-      }
-      if (entry.isCall) this.callStack.push(this.pc);
+      if (entry.isCall || verb === 'reset') this.callStack.push(this.pc);
       this.pc = idx;
       return false;
     }
@@ -1326,14 +1511,132 @@ export class ScriptVM {
 
     // ---- CG Album Unlock ----
     if (cmd === 'albumpanel.set' && args[0]) {
-      this.cb.onUnlockCg(args[0].toLowerCase());
+      this.cb.onUnlockCg(args[0]);
       return hadRecentDialogue;
     }
 
-    // ---- Opening Movie inside start.txt ----
+    // ---- The album screen (script testalbum2.txt; sub_00408900 and after) ----
+    if (cmd.startsWith('albumpanel.')) {
+      const album = this.stage.album;
+      const sub = cmd.slice(11);
+      if (!album) {
+        // nothing to show the album with (the headless walker): the screen is left at once
+        if (sub === 'select') { this.vars.number = 999; return false; }
+        return hadRecentDialogue;
+      }
+      if (sub === 'setJump') {
+        if (args[0]) album.setJump(args[0], this._intArg(args[1]));
+      } else if (sub === 'SetOpenPage') {
+        album.setOpenPage(this._intArg(args[0]));
+      } else if (sub === 'setComment') {
+        if (args[0]) album.setComment(args[0], args[1] || '');
+      } else if (sub === 'setCommentClear') {
+        album.setCommentClear();
+      } else if (sub === 'open') {
+        this._albumC1 = -1;
+        this.vars.c1 = -1;
+        await album.open();
+      } else if (sub === 'close') {
+        this._albumC1 = -1;
+        this.vars.c1 = -1;
+        await album.close();
+      } else if (sub === 'select') {
+        this._blocks();
+        const r = await this.stage.albumSelect();
+        if (token !== this.runToken) return false;
+        // the picture's number is 501 and up, 999 leaves; c1 is its place in the setJump list (0x41c8d3)
+        if (r && r.c1 !== null && r.c1 !== undefined) this._albumC1 = r.c1;
+        this.vars.number = r ? r.number : 999;
+        this.vars.c1 = this._albumC1;
+        return false;
+      }
+      return hadRecentDialogue;
+    }
+
+    // ---- The row of boxes of the title and settings screens (sub_004432b0) ----
+    if (cmd === 'select02.locate') {
+      if (this.stage.select02Locate) this.stage.select02Locate(this._numArg(args[0]), this._numArg(args[1]));
+      return hadRecentDialogue;
+    }
+    if (cmd === 'select02.style') {
+      if (this.stage.select02Style) this.stage.select02Style(this._intArg(args[0]), this._numArg(args[1]), this._numArg(args[2]));
+      return hadRecentDialogue;
+    }
+    if (cmd === 'select02.message') {
+      if (this.stage.select02Message) await this.stage.select02Message(args[0] || '');
+      return hadRecentDialogue;
+    }
+    if (cmd === 'select02.Resolution' || cmd === 'select02.EventTextureSize' || cmd === 'select02.FaceTextureSize' || cmd === 'select02.FaceScale') {
+      const kind = { Resolution: 'resolution', EventTextureSize: 'event', FaceTextureSize: 'faceTexture', FaceScale: 'faceScale' }[cmd.slice(9)];
+      await this._qualityList(kind, token);
+      return false;
+    }
+
+    // ---- The save screen (script saveload.txt, joined on behind every script) ----
+    if (cmd === 'saveload.GetFileHeaderToPanel') {
+      if (this.stage.savePanelHeaders) this.stage.savePanelHeaders(this.cb.onSaveHeaders ? this.cb.onSaveHeaders() : {});
+      return hadRecentDialogue;
+    }
+    if (cmd === 'savepanel.open') {
+      if (this.stage.savePanelOpen) await this.stage.savePanelOpen(this._intArg(args[0]) === 1);
+      return hadRecentDialogue;
+    }
+    if (cmd === 'savepanel.close') {
+      if (this.stage.savePanelClose) this.stage.savePanelClose();
+      return hadRecentDialogue;
+    }
+    if (cmd === 'savepanel.select') {
+      this._blocks();
+      const r = this.stage.savePanelSelect ? await this.stage.savePanelSelect() : null;
+      if (token !== this.runToken) return false;
+      // the button's number; SAVE, LOAD and DELETE also give the chosen slot from 1 and whether it is
+      // empty, RETURN and a right click leave those two as they were (0x41c050)
+      this.vars.number = r ? r.number : 999;
+      if (r && r.slot != null) this.vars.savedatanum = r.slot;
+      if (r && r.empty != null) this.vars.savedataEmpty = r.empty ? 1 : 0;
+      return false;
+    }
+    if (cmd === 'saveload.save') {
+      if (this.cb.onSaveSlot) this.cb.onSaveSlot(this._intArg(args[0]), this.exportSavePoint());
+      return hadRecentDialogue;
+    }
+    if (cmd === 'saveload.delete') {
+      if (this.cb.onDeleteSlot) this.cb.onDeleteSlot(this._intArg(args[0]));
+      return hadRecentDialogue;
+    }
+    if (cmd === 'saveload.load') {
+      const data = this.cb.onLoadSlot ? this.cb.onLoadSlot(this._intArg(args[0])) : null;
+      if (data) await this.importState(data); // ends this run; the loaded game starts its own
+      return false;
+    }
+    // text.open, print, text.wait and text.close are sent to the renderer, which has no code for them: no
+    // message box is ever drawn and nothing waits (0x41c960, dispatcher 0x4213d0).
+    if (cmd === 'print' || cmd.startsWith('text.') || cmd === 'dump') return hadRecentDialogue;
+
+    // ---- Opening movie in start.txt ----
+    if (cmd === 'CheckMovieSkip') {
+      // 1 when the opening movie is to be left out; this port has no such setting
+      this.vars.c1 = this.cb.onMovieCheck && this.cb.onMovieCheck('skip') ? 1 : 0;
+      return hadRecentDialogue;
+    }
+    if (cmd === 'movieplay.CheckFile') {
+      this.vars.c1 = !this.cb.onMovieCheck || this.cb.onMovieCheck('file') ? 1 : 0;
+      return hadRecentDialogue;
+    }
     if (cmd === 'movieplay.load') {
       await this.cb.onMovie();
       return false;
+    }
+    if (cmd === 'movieplay.wait' || cmd === 'movieplay.volume') return hadRecentDialogue;
+
+    // A line that is no command but names a label calls it (0x41b937 -> sub_00418ca0).
+    {
+      const idx = this.resolveLabel(this.script, cmd);
+      if (idx >= 0 && !args.length) {
+        this.callStack.push(this.pc);
+        this.pc = idx;
+        return hadRecentDialogue;
+      }
     }
 
     // Everything else has no effect here: commands the original ignores too (%ColorTrueRGB, %HoldScreen,
@@ -1344,43 +1647,70 @@ export class ScriptVM {
   }
 
   /**
-   * The RESET button of the command menu: the label `システムリセット` of saveload.txt. Asks to exit, return to
-   * the title or resume; exit and return both clear the scene and end at the title here.
-   * Returns 'resume', 'title' or 'stopped'.
+   * What the original writes into a save file: the save point (script, line and place), the music's name
+   * and the script's variables. No pictures and no position inside a scene: a load starts the scene's
+   * part again from its `☆` line.
    */
-  async _systemReset(token) {
-    const items = ['Exit Game', 'Return to Title', 'Resume Game'].map((label, i) => ({ index: i + 1, labelEn: label, labelJp: label }));
-    const chosenIdx = await new Promise((resolve) => {
-      this._blocks(); this._choiceResolve = resolve;
-      this.cb.onChoices(items, { cancel: true });
-    });
-    if (token !== this.runToken) return 'stopped';
-    const number = chosenIdx < 0 ? 999 : chosenIdx + 1;
-    this.vars['select.number'] = number;
-    this.vars['select02.number'] = number;
-    if (number !== 1 && number !== 2) return 'resume';
+  exportSavePoint() {
+    const sp = this.savePoint;
+    return {
+      kind: 'savepoint',
+      scriptStem: sp ? sp.stem : (this.script?.stem || 'ava011'),
+      pc: sp ? sp.pc : 0,
+      place: sp ? sp.place : this.placeIndex,
+      music: this.musicName,
+      vars: { ...this.vars },
+      arrays: structuredClone(this.arrays),
+      location: this.location,
+      sceneTitle: this.sceneTitle,
+    };
+  }
 
-    // #ClearSystemReset
-    const lines = [
-      ['%eventclose'], ['%facecloseAll'], ['bg02.fadein', 'black'], ['music.fadeout'], ['se1.fadeout'], ['voice.stop'],
-      ['%timer.start'], ['%timer.wait', '200'],
-      ['%film.SpeedPlayDataDelete'], ['%film.delete'], ['%sprite.DeleteDDB'], ['%sprite.delete'], ['%selSpeed.DeleteAll'],
-      ['%s.clear'], ['bg02.close'],
-    ];
-    for (const [cmd, ...args] of lines) {
-      await this._execCmd({ op: 'cmd', cmd, args, argStr: args.join(','), lineNo: 0 }, token, false);
-      if (token !== this.runToken) return 'stopped';
+  /**
+   * `saveload.load` (0x430a20 and after): the variables come back, the call stack and the choice lists are
+   * emptied, the music starts again and the script goes on from the save point. The pictures are whatever
+   * the save screen's script left, which is a cleared stage.
+   */
+  async _importSavePoint(d) {
+    this.stop();
+    const token = this.runToken;
+    if (!this.saveloadScript) this.saveloadScript = await this.fetchScript('saveload');
+    const sc = await this.fetchScript(d.scriptStem);
+    if (token !== this.runToken) return;
+    this.script = sc;
+    this.pc = Math.max(0, d.pc | 0);
+    this.callStack = [];
+    this.vars = { ...(d.vars || {}) };
+    this.arrays = structuredClone(d.arrays || {});
+    this.location = d.location || '';
+    this.sceneTitle = d.sceneTitle || '';
+    this.currentDialogue = null;
+    this.cb.onClearDialogue();
+    this.pendingSelects = [];
+    this.pendingCmnd = this._emptyCmnd();
+    const stem = String(sc.stem || d.scriptStem || '').toLowerCase();
+    this.cmndMode = ['game01', 'game02', 'game04'].includes(stem) ? 1 : 2;
+    this.placeIndex = Number.isInteger(d.place) && d.place >= 0 ? d.place : 0;
+    this.savePoint = { stem: sc.stem, pc: this.pc, place: this.placeIndex };
+    this.musicName = d.music || '';
+    if (this.musicName) {
+      this.audio.play('music', this.musicName, true);
+    } else {
+      const midi = { game01: 5, game02: 5, game04: 5, game07: 6, game19b: 6, game19c: 6 }[stem];
+      if (midi) this.audio.playMidi(midi, true);
     }
-    this.running = false;
-    this.cb.onTitle();
-    return 'title';
+    this.cb.onLocation(this.location, this.sceneTitle);
+    if (this.cb.onScript) this.cb.onScript(stem);
+    this.running = true;
+    this._loop(token);
   }
 
   exportState() {
+    const at = this._gamePosition();
     return {
       scriptStem: this.script?.stem || 'ava011',
-      pc: Math.max(0, this.pc - 1),
-      callStack: [...this.callStack],
+      pc: at.pc,
+      callStack: at.callStack,
       vars: { ...this.vars },
       arrays: structuredClone(this.arrays),
       location: this.location,
@@ -1390,6 +1720,9 @@ export class ScriptVM {
       pendingSelects: this.pendingSelects.map((x) => ({ ...x })),
       pendingCmnd: structuredClone(this.pendingCmnd),
       cmndMode: this.cmndMode,
+      savePoint: this.savePoint ? { ...this.savePoint } : null,
+      placeIndex: this.placeIndex,
+      musicName: this.musicName,
       // the save menu pauses the clock; time spent with it open is not scene time
       timer: {
         elapsedMs: Math.max(0, this._stopwatchTicks() * TICK_MS),
@@ -1403,6 +1736,7 @@ export class ScriptVM {
   }
 
   async importState(saveData) {
+    if (saveData && saveData.kind === 'savepoint') return this._importSavePoint(saveData);
     this.stop();
     const token = this.runToken;
     if (!this.saveloadScript) {
@@ -1422,6 +1756,9 @@ export class ScriptVM {
     this.pendingSelects = Array.isArray(saveData.pendingSelects) ? saveData.pendingSelects.map((x) => ({ ...x })) : [];
     this.pendingCmnd = this._importCmnd(saveData.pendingCmnd);
     this.cmndMode = saveData.cmndMode === 2 ? 2 : 1;
+    this.placeIndex = Number.isInteger(saveData.placeIndex) ? saveData.placeIndex : Math.max(0, SAVE_PLACES.findIndex((r) => r[0] === this.location));
+    this.savePoint = saveData.savePoint ? { ...saveData.savePoint } : null;
+    this.musicName = saveData.musicName || '';
     if (saveData.cmndMode === undefined && sc) {
       // an older save does not say which of talk / think the menu shows: the last %cmnd.new before it does
       for (let i = Math.min(this.pc, sc.instructions.length - 1); i >= 0; i--) {
@@ -1436,10 +1773,10 @@ export class ScriptVM {
     this.timerBase = Number(tm.base) || 0;
     this.loopCut = Number.isFinite(tm.loopCut) ? tm.loopCut : null;
 
-    this.stage.enterGameMode(); // a save can be loaded straight from the title screen
     await this.stage.importState(saveData.stage);
     this.audio.importState(saveData.audio, saveData.scriptStem);
     this.cb.onLocation(this.location, this.sceneTitle);
+    if (this.cb.onScript) this.cb.onScript(String(sc.stem || '').toLowerCase());
     if (this.currentDialogue) this.cb.onDialogue(this.currentDialogue);
     else this.cb.onClearDialogue();
 

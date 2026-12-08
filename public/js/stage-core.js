@@ -9,6 +9,8 @@
  * Addresses in comments are virtual addresses in the original executable.
  */
 
+import { LayerFx, Bg03, MakerLogo, LOGO_NAMES } from './title-layers.js';
+
 export const FRAME_MS = 14;      // nominal frame length (sub_00456540 returns 14)
 export const VIEW_W = 1024;      // virtual width
 export const PIC_H = 554;        // picture area height (sub_004329f0)
@@ -192,6 +194,9 @@ const FILM_BURE = [2, 1, 0, -1, -1, 0];
 // a chapter opened from the port's chapter list, start as a game does that has already shown lines.
 export const LINE_BITMAP_H = 44;
 
+// The four face sizes of the System Settings screen: large, medium, small, very small (sub_00432d90's table).
+const FACE_SCALES = [1.6, 1.4, 1.0, 0.7];
+
 export class StageCore {
   /**
    * @param {object} opts
@@ -212,12 +217,21 @@ export class StageCore {
     this.filmTimer = 12;            // film manager default (0x424ce8)
     this.subtitleSeenH = 0;         // height of the last subtitle bitmap that was loaded (sprite size, +0x180)
 
+    // The settings of the System Settings screen: which picture set, which face set, how big the faces are.
+    // As installed: the 1894-wide pictures, the 160 x 180 faces, faces at their own size.
+    this.quality = { event: 2, faceTexture: 0, faceScale: 2 };
+    this.clearColor = [0, 0, 0];    // dd.bg.color: what a frame is cleared to (sub_0040c0e0)
+    this.bg03 = new Bg03(() => new Quad());
+    this.logo = new MakerLogo(() => new Quad());
+    this.albumSeen = () => false;   // set by the page: whether the album has a picture (sub_00406250)
+
     this._initLayers();
   }
 
   _initLayers() {
     this.bg = new PicLayer();
     this.bg02 = Array.from({ length: 10 }, () => new PicLayer());
+    this.fx = Array.from({ length: 10 }, () => new LayerFx('bg02'));
     this.bg02Cur = 0;
     this.event = { visible: false, quad: new Quad(), frame: new Quad(), name: null, scale: 1 };
     this.faces = [null, null, null, null];
@@ -260,6 +274,10 @@ export class StageCore {
   resetScene() {
     this.releaseWaits();
     this._initLayers();
+    this.bg03.release();
+    this.bg03.fx.reset();
+    this.logo.stop();
+    this.clearColor = [0, 0, 0];
     this.bg02Cur = 4;
     this.coverHidden = false;
     this.faceFormation = 2;
@@ -270,7 +288,7 @@ export class StageCore {
   async _pic(name, extra) {
     const clean = String(name || '').trim();
     if (!clean) return null;
-    const pic = await this.loader('img', clean, extra || {});
+    const pic = await this.loader('img', clean, { set: this.quality.event, ...(extra || {}) });
     if (!pic) { this.note('missing-picture', clean); return null; }
     if (pic.scale === undefined) pic.scale = archiveScale(pic.arc);
     return pic;
@@ -302,29 +320,143 @@ export class StageCore {
 
   bg02Select(n) { this.bg02Cur = Math.max(0, Math.min(9, Number(n) | 0)); } // 0x41fc73 (10 is clamped to the last layer here)
   get _b2() { return this.bg02[this.bg02Cur]; }
+  get _fx() { return this.fx[this.bg02Cur]; }
 
-  async bg02Open(name) {
+  /**
+   * bg02.open resets the layer's spin as well (sub_0040b310); bg02.load is the loader alone (sub_0040adc0).
+   * The layer is the one that was current when the command was given, also when the picture arrives later.
+   */
+  async bg02Open(name, { keepSpin = false } = {}) {
+    const layer = this._b2;
+    const fx = this._fx;
     const pic = await this._pic(name);
-    if (pic) this._b2.open(pic);
+    if (pic) {
+      fx.onLoad(!layer.cur.pic);
+      layer.open(pic);
+    }
+    if (!keepSpin) fx.resetSpin();
     return !!pic;
   }
 
   async bg02Overlap(name, step = FADE_STEP) {
+    const layer = this._b2;
+    const fx = this._fx;
     const pic = await this._pic(name);
-    if (pic) this._b2.overlap(pic, Math.max(1, step | 0));
+    if (!pic) return;
+    fx.onLoad(!layer.cur.pic);
+    layer.overlap(pic, Math.max(1, step | 0));
   }
 
   async bg02FadeIn(name) {
+    const layer = this._b2;
+    const fx = this._fx;
     const pic = await this._pic(name);
-    if (pic) this._b2.fadeIn(pic);
+    if (!pic) return;
+    fx.onLoad(!layer.cur.pic);
+    layer.fadeIn(pic);
   }
 
   bg02FadeOut() { this._b2.fadeOut(); }
-  bg02Close() { this._b2.close(); }
+
+  /** bg02.close lets both pictures go and stops the spin; the layer's other numbers stay (sub_0040ab80). */
+  bg02Close() {
+    this._b2.close();
+    this._fx.resetSpin();
+  }
 
   bg02Solid(color) {
     if (this._b2.cur.pic && this._b2.cur.mode === 3) this.note('solid-on-hidden-layer', `bg02[${this.bg02Cur}] ${color}`);
+    this._fx.onLoad(!this._b2.cur.pic);
     this._b2.solid(solidPic(color));
+  }
+
+  // ---------------------------------------------------------------- what the title screen does with the layers
+
+  _fxOf(which) { return which === 'bg03' ? this.bg03.fx : this._fx; }
+
+  /** SetUserMatrix a,b,c,d,e,f (three angles in degrees, then a move); null takes the matrix off again. */
+  layerSetUserMatrix(which, v) {
+    const fx = this._fxOf(which);
+    if (v) fx.setUserMatrix(v[0], v[1], v[2], v[3], v[4], v[5]);
+    else fx.resetUserMatrix();
+  }
+
+  /** bg02.SetRenzokuRotateZ: degrees per frame; null stops it. */
+  layerSetSpin(deg) {
+    if (deg === null) this._fx.resetSpin();
+    else this._fx.setSpin(deg);
+  }
+
+  layerSetRotateZ(deg) { this._fx.setRotateZ(deg); }
+  layerSetResize(which, sx, sy) { this._fxOf(which).setResize(sx, sy); }
+
+  /** SetPictureAnimeMode: 1 grow from nothing, 2 shrink to nothing, 3 fly off and fade, 999 off (sub_0040a8c0). */
+  layerSetAnime(which, mode, frames, b, c) {
+    const step = this._fxOf(which).setAnime(mode, frames, b, c);
+    if (step <= 0) return;
+    if (which === 'bg03') {
+      this.bg03.fadeOut(step);
+    } else {
+      const l = this._b2;
+      if (l.cur.drawn) l.cur.fadeOut(step);
+      if (l.old.drawn) l.old.fadeOut(step);
+    }
+  }
+
+  /** bg03.open: the title's picture, from the 740-wide set with the soft-edged mask, and the copyright line. */
+  async bg03Open() {
+    const b = this.bg03;
+    const name = b.pick((n) => this.albumSeen(n));
+    const [pic, copy] = await Promise.all([this._bg03Pic(name), this._pic('BG02COPY', { arc: 'bg02' })]);
+    if (copy) copy.scale = 1;
+    b.open(pic, copy);
+  }
+
+  async _bg03Pic(name) {
+    const pic = await this.loader('img', name, { arc: 'event', mask: 'bg02msk1', only: true });
+    if (!pic) { this.note('missing-picture', name); return null; }
+    pic.scale = 1;
+    return pic;
+  }
+
+  bg03Close() { this.bg03.close(); }
+
+  /** FSystem n: the title script's housekeeping, and the maker logos (jump table 0x443058). */
+  async fsystem(n) {
+    if (n === 1 || n === 3) {
+      // the bg02 and bg03 objects are let go; they are made anew, with nothing set, when next used
+      for (const l of this.bg02) { l.close(); l.cur.reset(); l.old.reset(); }
+      for (const fx of this.fx) fx.reset();
+      this.bg03.release();
+      this.bg03.fx.reset();
+    } else if (n === 8) {
+      const pics = await Promise.all(LOGO_NAMES.map((name) => this._pic(name, { arc: 'bg02' })));
+      for (const p of pics) if (p) p.scale = 1;
+      this.logo.start(pics);
+    } else if (n === 9) {
+      this.logo.stop();
+    }
+    if (this.onFsystem) await this.onFsystem(n);
+  }
+
+  setClearColor(rgb) {
+    this.clearColor = [0, 1, 2].map((i) => Math.max(0, Math.min(255, Number(rgb && rgb[i]) | 0)));
+  }
+
+  setQuality(q) {
+    if (!q) return;
+    for (const k of ['event', 'faceTexture', 'faceScale']) {
+      if (Number.isFinite(q[k])) this.quality[k] = q[k] | 0;
+    }
+    this._layoutFaces();
+  }
+
+  /** The state the program starts in, before its start script has run. */
+  resetAll() {
+    this.resetScene();
+    this.bg02Cur = 0;
+    this.faceFormation = 1;
+    this.coverHidden = false;
   }
 
   /** cover.adventure shows the black cover over the band under the picture, cover.opening hides it (0x4425a0). */
@@ -390,7 +522,7 @@ export class StageCore {
    */
   async _facePicture(s, image) {
     const clean = String(image || '').trim();
-    const pic = clean ? await this.loader('face', clean, {}) : null;
+    const pic = clean ? await this.loader('face', clean, { set: this.quality.faceTexture }) : null;
     if (pic) return { clean, pic };
     if (clean) this.note('missing-face', clean);
     const f = this.faces[s];
@@ -451,7 +583,7 @@ export class StageCore {
    * 1.6, 1.4, 1.0, 0.7. This ini has FACE_SCALE=3, so 1.0: the picture is 160 x 180 and its frame
    * 192 x 204, which is also what published screenshots of the Windows edition show.
    */
-  get faceScale() { return 1.0; }
+  get faceScale() { return FACE_SCALES[this.quality.faceScale] ?? 1.0; }
 
   /**
    * The scale the layout works with. The face manager's own scale object never loads a picture and keeps
@@ -1418,8 +1550,22 @@ export class StageCore {
         ev.name = null;
       }
     }
-    for (const l of this.bg02) l.tick();
+    for (let i = 0; i < 10; i++) {
+      const fx = this.fx[i];
+      if (fx.frozen) continue;   // SetPictureAnimeMode 999: neither stepped nor drawn
+      fx.tick();
+      this.bg02[i].tick();
+    }
+    this.bg03.tick((holder) => this._bg03Next(holder));
+    this.logo.tick(this.clearColor);
     this._placePendingFaces();
+  }
+
+  /** Fetches the picture the title changes to next. */
+  _bg03Next(holder) {
+    const name = this.bg03.pick((n) => this.albumSeen(n));
+    if (this.bg03.stopped) return;
+    this._bg03Pic(name).then((pic) => { holder.pic = pic; });
   }
 
   /** Whether an opaque bg02 layer is hiding the picture area (used by the walker's reports). */
@@ -1488,6 +1634,10 @@ export class StageCore {
   async importState(st) {
     this.releaseWaits();
     this._initLayers();
+    this.bg03.release();
+    this.bg03.fx.reset();
+    this.logo.stop();
+    this.clearColor = [0, 0, 0];
     this.coverHidden = false;
     if (!st) return;
     if (st.v !== 3) return this._importOld(st);

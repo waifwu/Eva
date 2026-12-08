@@ -4,8 +4,18 @@
  * The canvas is the original's window, 1024 x 666: the picture area is the top 554 rows and the band under
  * it holds the subtitle. Every animation frame this steps the model in fixed 14 ms frames and then paints
  * the layers in the order of the original's frame composer (sub_00442ba0).
+ *
+ * The original draws every picture as a textured quad through Direct3D 9, which counts a pixel's centre as
+ * its coordinate: a picture shown at its own size at whole coordinates is sampled between its texels and
+ * comes out half a pixel soft and half a pixel right of and below where a canvas would put it. `_drawQuad`
+ * reproduces that for every flat picture; the layers the title screen tilts are drawn with WebGL.
  */
 import { StageCore, FRAME_MS, VIEW_W, PIC_H, WIN_H, LINE_BITMAP_H } from './stage-core.js';
+import { QuadGL, M } from './gl-quads.js';
+import { camera, layerWorld, LOGO_AT, BG03_NAMES } from './title-layers.js';
+import { Select02 } from './panel-select02.js';
+import { SavePanel } from './panel-save.js';
+import { AlbumPanel } from './panel-album.js';
 
 const MAX_STEPS_PER_PAINT = 18;  // a quarter of a second of catching up, then time is dropped
 const BITMAP_CACHE = 96;
@@ -85,8 +95,33 @@ export class StageRenderer extends StageCore {
     this._bitmaps = new Map(); // url -> Promise<{ img, w, h, arc } | null>
     this._films = new Map();   // name -> Promise<film | null>
 
-    this.mode = 'title';       // 'title' | 'game'
-    this.titleAssets = null;
+    this._gl = undefined;      // WebGL canvas for the tilted layers, made when first needed
+    this._cam = camera(WIN_H);
+    this._solids = new Map();
+    this.fullScreen = false;   // set by the page: the original's top strip only exists in full screen
+    this.onBarQuit = null;
+    this.onBarToggle = null;
+    this.albumSeenIndex = () => false;
+
+    // what the three panel widgets get from the stage
+    const stage = this;
+    const host = {
+      loadArt: (name) => stage._fetchBitmap(`/api/img/${encodeURIComponent(name)}?arc=frame`).then((b) => (b ? b.img : null)),
+      loadPic: (name) => stage._pic(name),
+      drawQuad: (ctx, img, sx, sy, sw, sh, dx, dy, dw, dh) => stage._drawQuad(ctx, img, sx, sy, sw, sh, dx, dy, dw, dh),
+      seen: (index) => stage.albumSeenIndex(index),
+      // the largest picture set that holds a picture (2, 1, 0) or -1: the album's captions name its size
+      picTier: (name) => fetch(`/api/imgtier/${encodeURIComponent(name)}`).then((r) => (r.ok ? r.json() : null))
+        .then((j) => (j && Number.isInteger(j.tier) ? j.tier : -1)).catch(() => -1),
+      get mouse() { return stage._mouse; },
+      get texSize() { return stage.quality.event; },
+      font: JP_FONT,
+    };
+    this.select02 = new Select02(host);
+    this.savePanel = new SavePanel(host);
+    this.album = new AlbumPanel(host);
+    this._busy = { save: false, album: false };
+    this.onFsystem = (n) => this._fsystemUi(n);
 
     this.subtitleText = null;  // { main, secondary } when the line is shown as text instead of a bitmap
     this._subToken = 0;
@@ -117,7 +152,8 @@ export class StageRenderer extends StageCore {
         const res = await fetch(url);
         if (!res.ok) return null;
         const arc = res.headers.get('X-Image-Archive') || '';
-        const img = await createImageBitmap(await res.blob());
+        // straight alpha, so that the same picture can be a WebGL texture
+        const img = await createImageBitmap(await res.blob(), { premultiplyAlpha: 'none' });
         return { img, w: img.width, h: img.height, arc };
       } catch {
         return null;
@@ -136,12 +172,14 @@ export class StageRenderer extends StageCore {
 
     let url;
     if (kind === 'face') {
-      // FACE_TEXTURE_SIZE=1 in the game's ini selects the plain `face` set (sub_0042ff30)
-      url = `/api/face/${encodeURIComponent(clean)}?arc=face`;
+      // the face set of the FACE_TEXTURE_SIZE setting (sub_0042ff30); as installed, the plain `face` set
+      url = `/api/face/${encodeURIComponent(clean)}?arc=${FACE_SETS[this.quality.faceTexture] || 'face'}`;
     } else {
       const q = new URLSearchParams();
       if (extra.arc) q.set('arc', extra.arc);
       if (extra.mask) q.set('mask', extra.mask);
+      if (extra.only) q.set('only', '1');
+      else q.set('set', String(this.quality.event)); // the picture set of the EVENT_TEXTURE_SIZE setting
       const qs = q.toString();
       url = `/api/img/${encodeURIComponent(clean)}${qs ? `?${qs}` : ''}`;
     }
@@ -151,19 +189,20 @@ export class StageRenderer extends StageCore {
   }
 
   _loadFilm(name) {
-    const key = name.toLowerCase();
+    const set = this.quality.event;
+    const key = `${set}:${name.toLowerCase()}`;
     let p = this._films.get(key);
     if (!p) {
       p = (async () => {
         try {
-          const res = await fetch(`/api/zdf/${encodeURIComponent(name)}/meta`);
+          const res = await fetch(`/api/zdf/${encodeURIComponent(name)}/meta?set=${set}`);
           if (!res.ok) return null;
           const m = await res.json();
           const frames = await Promise.all(Array.from({ length: m.numFrames }, async (_, i) => {
-            const b = await this._fetchFrame(`/api/zdf/${encodeURIComponent(name)}/frame/${i}`);
+            const b = await this._fetchFrame(`/api/zdf/${encodeURIComponent(name)}/frame/${i}?set=${set}`);
             return b;
           }));
-          return { key, name, w: m.width, h: m.height, xo: m.xo, yo: m.yo, arc: m.archive, numFrames: m.numFrames, frames };
+          return { key: name.toLowerCase(), name, w: m.width, h: m.height, xo: m.xo, yo: m.yo, arc: m.archive, numFrames: m.numFrames, frames };
         } catch {
           return null;
         }
@@ -184,32 +223,134 @@ export class StageRenderer extends StageCore {
     }
   }
 
-  // ---------------------------------------------------------------- modes
+  // ---------------------------------------------------------------- panels and the title's menu
 
-  async ensureTitleAssets() {
-    if (this.titleAssets) return this.titleAssets;
-    const names = ['BG02', 'BG02sky1', 'bg02wa', 'BG02tl01', 'BG02tl02', 'BG02COPY'];
-    const [bg, sky, ring, logo1, logo2, copy] = await Promise.all(
-      names.map((n) => this._fetchBitmap(`/api/img/${n}?arc=bg02`).then((b) => (b ? b.img : null))),
-    );
-    this.titleAssets = { bg, sky, ring, logo1, logo2, copy };
-    return this.titleAssets;
+  select02Open(labels, opts) { return this.select02.open(labels, opts); }
+  select02Locate(x, y) { this.select02.locate(x, y); }
+  select02Style(a, b, c) { this.select02.setStyle(a, b, c); }
+  select02Message(name) { return this.select02.message(name); }
+
+  savePanelHeaders(map) { this.savePanel.setHeaders(map || {}); }
+  savePanelOpen(isTitle) { return this.savePanel.open(!!isTitle); }
+  savePanelClose() { return this.savePanel.close(); }
+
+  async savePanelSelect() {
+    this._busy.save = true;
+    try { return await this.savePanel.select(); } finally { this._busy.save = false; }
   }
 
-  async showTitleScreen() {
-    this.clearAllGameplayLayers();
-    this.mode = 'title';
-    await this.ensureTitleAssets();
+  async albumSelect() {
+    this._busy.album = true;
+    try { return await this.album.select(); } finally { this._busy.album = false; }
   }
 
-  enterGameMode() { this.mode = 'game'; }
+  /** The part of `FSystem n` that concerns the panels: free them, fetch their pictures ahead, hide the album. */
+  async _fsystemUi(n) {
+    if (n === 1) {
+      this.savePanel.free();
+      this.album.free();
+    } else if (n === 2) {
+      // the title script asks for this so that its screen opens smoothly; the title's own pictures are
+      // fetched here too, so that its layers all start in the same frame as they do in the original
+      const names = ['BG02wa', 'BG02', 'BG02sky1', 'BG02tl01', 'BG02tl02'];
+      await Promise.all([
+        this.savePanel.preload(), this.album.preload(), this.select02.preload(),
+        ...names.map((name) => this._pic(name)),
+        this._pic('BG02COPY', { arc: 'bg02' }),
+        ...BG03_NAMES.filter((name) => this.albumSeen(name)).concat(BG03_NAMES[0]).map((name) => this._bg03Pic(name)),
+      ]);
+    } else if (n === 4) {
+      this.album.setHidden(true);
+    } else if (n === 5) {
+      this.album.setHidden(false);
+    } else if (n === 6) {
+      this.savePanel.free();
+    } else if (n === 7) {
+      await this.savePanel.preload();
+    }
+  }
+
+  /** Everything that waits for the player is dropped (the port's chapter jump, quick load, return to title). */
+  abortUi() {
+    this.closeMenu();
+    this.closeCmnd();
+    this.select02.abort();
+    this.savePanel.abort();
+    this.album.abort();
+    this._busy.save = false;
+    this._busy.album = false;
+  }
+
+  // ---------------------------------------------------------------- the pointer
+
+  /**
+   * A mouse button went down on the game window. Returns true when something on screen took it; otherwise
+   * the click is the script's (it ends a wait or moves a line on).
+   */
+  pointerDown(ev) {
+    this._mouse = this._toCanvas(ev);
+    const b = ev.button;
+    if (this._barHit()) {
+      // the strip at the top of the full screen: quit at its left end, back to a window at its right
+      if (this._mouse.x < 85 && this.onBarQuit) this.onBarQuit();
+      else if (this._mouse.x > 842 && this.onBarToggle) this.onBarToggle();
+      return true;
+    }
+    if (b !== 0 && b !== 2) {
+      // the middle button means something to the album's picture view only
+      if (this._busy.album || this.album.previewing) this.album.pointerDown(b);
+      return true;
+    }
+    if (this.menu) return this.menuClick(ev, b === 2);
+    if (this.select02.active) { this.select02.pointerDown(b); return true; }
+    if (this._busy.album || this.album.previewing) { this.album.pointerDown(b); return true; }
+    if (this._busy.save) { this.savePanel.pointerDown(b); return true; }
+    if (this.cmndActive) {
+      if (b === 0) this.cmndClick(ev);
+      return true;
+    }
+    return false;
+  }
+
+  pointerUp(ev) {
+    const b = ev.button;
+    if (this._busy.album) this.album.pointerUp(b);
+    // the panel must hear of every release while it is up, or a held scroll bar never lets go
+    if (this.savePanel.visible) this.savePanel.pointerUp(b);
+  }
+
+  /** The wheel scrolls the save list and zooms the album's picture; nothing else uses it. */
+  wheel(ev) {
+    if (this.menu || this.select02.active) return false;
+    if (this._busy.album || this.album.previewing) return this.album.wheel(ev.deltaY) !== false;
+    if (this._busy.save) return this.savePanel.wheel(ev.deltaY) !== false;
+    return false;
+  }
+
+  /** True while a menu or a panel of the game is waiting for the pointer. */
+  get uiActive() {
+    return !!this.menu || this.select02.active || this._busy.album || this._busy.save || this.cmndActive;
+  }
+
+  _barHit() {
+    const { x, y } = this._mouse;
+    return this.fullScreen && x >= 0 && x <= VIEW_W && y >= 0 && y <= 20;
+  }
 
   /** A scene entered from the title or the chapter list starts from what the title script leaves behind. */
   clearAllGameplayLayers() {
     this.resetScene();
     this.clearSubtitle();
-    this.closeMenu();
-    this.closeCmnd();
+    this.abortUi();
+  }
+
+  /** The state the program starts in (the port's return to the title). */
+  resetAll() {
+    super.resetAll();
+    this.clearSubtitle();
+    this.abortUi();
+    this.savePanel.free();
+    this.album.free();
   }
 
   setPaused(flag) { this.paused = !!flag; }
@@ -579,13 +720,16 @@ export class StageRenderer extends StageCore {
     let dt = now - this._last;
     this._last = now;
     if (dt > 250) dt = 250;
-    if (this.mode === 'game' && !this.paused) {
+    if (!this.paused) {
       this._acc += dt;
       let n = 0;
       while (this._acc >= FRAME_MS && n < MAX_STEPS_PER_PAINT) {
         this.step();
         this._cmndStep();
+        this.savePanel.step();
+        this.album.step();
         this._menuStep();
+        this.select02.step();
         this._acc -= FRAME_MS;
         n++;
       }
@@ -596,24 +740,30 @@ export class StageRenderer extends StageCore {
 
   // ---------------------------------------------------------------- painting
 
-  _paint(now) {
+  _paint() {
     const ctx = this.ctx;
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
-    ctx.fillStyle = '#000';
+    ctx.imageSmoothingEnabled = true;
+    const c = this.clearColor;
+    ctx.fillStyle = `rgb(${c[0]}, ${c[1]}, ${c[2]})`;
     ctx.fillRect(0, 0, VIEW_W, WIN_H);
-    if (this.mode === 'title') {
-      this._paintTitle(ctx, now);
-      return;
-    }
+
+    // Every flat picture is nearer than every tilted one, so the tilted ones go down first whatever their
+    // place in the original's order; among themselves the depth test of the WebGL canvas sorts them.
+    this._paintDeep(ctx);
 
     this._paintLayer(ctx, this.bg);
     this._paintSel(ctx);
     this._paintSprite(ctx);
     this._paintFilm(ctx);
     this._paintEvent(ctx);
-    for (let i = 0; i < 4; i++) this._paintLayer(ctx, this.bg02[i]);
-    for (let i = 4; i < 10; i++) this._paintLayer(ctx, this.bg02[i]);
+    for (let i = 0; i < 4; i++) this._paintFlat(ctx, i);
+    // the title's copyright line belongs to bg03, which is drawn between the fourth and the fifth layer
+    const copy = this.bg03.copyDrawn ? this.bg03.copy : null;
+    if (copy && copy.img) this._drawQuad(ctx, copy.img, 0, 0, copy.w, copy.h, 312, WIN_H - 2 - copy.h, copy.w, copy.h);
+    for (let i = 4; i < 10; i++) this._paintFlat(ctx, i);
+    this._paintLogo(ctx);
 
     // the cover over the band: a black quad 1040 x 128 whose top edge is one row inside the picture (sub_0040e3f0)
     if (!this.coverHidden) {
@@ -622,9 +772,164 @@ export class StageRenderer extends StageCore {
     }
 
     this._paintCmnd(ctx);
+    this.savePanel.paint(ctx);
+    this.album.paint(ctx);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
     this._paintMenu(ctx);
+    this.select02.paint(ctx);
     this._paintFaces(ctx);
     this._paintSubtitle(ctx);
+    this._paintBar(ctx);
+  }
+
+  /**
+   * One picture as Direct3D 9 puts it on screen: the source rectangle (sx, sy, sw, sh) of `img` on the
+   * rectangle (x, y, w, h). A pixel belongs to the quad when its centre, which is its whole-number
+   * coordinate, is inside; it shows the picture sampled at that point between the texels around it. At the
+   * left and top edges that reaches one texel outside the rectangle: the neighbouring texel of the picture,
+   * or the edge texel again where the picture ends. The canvas state's alpha and blend mode apply.
+   */
+  _drawQuad(ctx, img, sx, sy, sw, sh, x, y, w, h) {
+    if (!img || !(sw > 0) || !(sh > 0) || !(w > 0) || !(h > 0)) return;
+    const kx = w / sw;
+    const ky = h / sh;
+    const x0 = Math.ceil(x);
+    const y0 = Math.ceil(y);
+    const x1 = Math.ceil(x + w);
+    const y1 = Math.ceil(y + h);
+    if (x1 <= x0 || y1 <= y0) return;
+    const exL = sx >= 1 ? 1 : 0;                            // a texel to the left to blend with
+    const exT = sy >= 1 ? 1 : 0;
+    const edgeL = !exL && (x0 - x) / kx < 0.5 ? 1 : 0;      // none: the first column is the edge texel alone
+    const edgeT = !exT && (y0 - y) / ky < 0.5 ? 1 : 0;
+    const S = [sx - exL, sy - exT, sw + exL, sh + exT];
+    const D = [x + 0.5 - exL * kx, y + 0.5 - exT * ky, w + exL * kx, h + exT * ky];
+    const part = (cx, cy, cw, ch, a, b, c, d, e, f, g, i) => {
+      if (cw <= 0 || ch <= 0) return;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(cx, cy, cw, ch);
+      ctx.clip();
+      ctx.drawImage(img, a, b, c, d, e, f, g, i);
+      ctx.restore();
+    };
+    part(x0 + edgeL, y0 + edgeT, x1 - x0 - edgeL, y1 - y0 - edgeT, S[0], S[1], S[2], S[3], D[0], D[1], D[2], D[3]);
+    if (edgeL) part(x0, y0 + edgeT, 1, y1 - y0 - edgeT, sx, S[1], 1, S[3], x0, D[1], 1, D[3]);
+    if (edgeT) part(x0 + edgeL, y0, x1 - x0 - edgeL, 1, S[0], sy, S[2], 1, D[0], y0, D[2], 1);
+    if (edgeL && edgeT) part(x0, y0, 1, 1, sx, sy, 1, 1, x0, y0, 1, 1);
+  }
+
+  _solidImg(color) {
+    let c = this._solids.get(color);
+    if (!c) {
+      c = document.createElement('canvas');
+      c.width = VIEW_W;
+      c.height = PIC_H;
+      const x = c.getContext('2d');
+      x.fillStyle = color === 'white' ? '#fff' : '#000';
+      x.fillRect(0, 0, VIEW_W, PIC_H);
+      this._solids.set(color, c);
+    }
+    return c;
+  }
+
+  /**
+   * The layers that carry a matrix of their own, a spin or a size: the title's five pictures and its
+   * slideshow. They are drawn in perspective with the original's camera into a WebGL canvas, bg02 layers 0
+   * to 3, then bg03, then layers 4 to 9, and that canvas is put down under the flat pictures.
+   */
+  _paintDeep(ctx) {
+    const list = [];
+    const add = (fx, q, fade) => {
+      if (!q.drawn) return;
+      const img = q.pic.solid ? this._solidImg(q.pic.solid) : q.pic.img;
+      const [w, h] = fx.quadSize(q.pic);
+      if (!img || !(w > 0) || !(h > 0)) return;
+      list.push([img, M.mul(layerWorld(fx, w, h, WIN_H), this._cam), w, h, (q.alpha / 255) * fade]);
+    };
+    for (let i = 0; i < 10; i++) {
+      const fx = this.fx[i];
+      if (!fx.frozen && fx.deep) {
+        const fade = fx.pulse ? fx.pulseA / 255 : 1;
+        add(fx, this.bg02[i].cur, fade);
+        add(fx, this.bg02[i].old, fade);
+      }
+      if (i === 3 && this.bg03.state !== 0 && !this.bg03.fx.frozen) {
+        for (const q of this.bg03.quads) add(this.bg03.fx, q, 1);
+      }
+    }
+    if (!list.length) return;
+    if (this._gl === undefined) {
+      try { this._gl = new QuadGL(VIEW_W, WIN_H); } catch { this._gl = null; }
+      if (this._gl && !this._gl.ok) this._gl = null;
+    }
+    const gl = this._gl;
+    if (!gl) return;
+    gl.begin();
+    for (const [img, mvp, w, h, alpha] of list) gl.draw(img, mvp, w, h, alpha);
+    ctx.drawImage(gl.canvas, 0, 0);
+  }
+
+  /**
+   * A bg02 layer in the picture plane: a flat picture where a scene's pictures stand, as nearly all of
+   * them are, or one that a matrix, a spin or a size of its own moves, turns or scales within the plane.
+   */
+  _paintFlat(ctx, i) {
+    const fx = this.fx[i];
+    if (fx.frozen || fx.deep) return;
+    const layer = this.bg02[i];
+    if (fx.plain) { this._paintLayer(ctx, layer); return; }
+    const fade = fx.pulse ? fx.pulseA / 255 : 1;
+    for (const q of [layer.cur, layer.old]) {
+      if (!q.drawn) continue;
+      const img = q.pic.solid ? this._solidImg(q.pic.solid) : q.pic.img;
+      const [w, h] = fx.quadSize(q.pic);
+      if (!img || !(w > 0) || !(h > 0)) continue;
+      // where the quad's corners land: top-left, top-right, bottom-left (the quad's y runs upwards)
+      const m = M.mul(layerWorld(fx, w, h, WIN_H), this._cam);
+      const tl = M.project(m, 0, h, VIEW_W, WIN_H);
+      const tr = M.project(m, w, h, VIEW_W, WIN_H);
+      const bl = M.project(m, 0, 0, VIEW_W, WIN_H);
+      ctx.globalAlpha = Math.min(1, (q.alpha / 255) * fade);
+      if (Math.abs(tr.y - tl.y) < 1e-6 && Math.abs(bl.x - tl.x) < 1e-6) {
+        this._drawQuad(ctx, img, 0, 0, img.width, img.height, tl.x, tl.y, tr.x - tl.x, bl.y - tl.y);
+      } else {
+        ctx.save();
+        ctx.setTransform((tr.x - tl.x) / img.width, (tr.y - tl.y) / img.width, (bl.x - tl.x) / img.height, (bl.y - tl.y) / img.height, tl.x + 0.5, tl.y + 0.5);
+        ctx.drawImage(img, 0, 0);
+        ctx.restore();
+      }
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  /** The maker logos of the start script: 740 x 600 at their own size, the new one under the one fading away. */
+  _paintLogo(ctx) {
+    const lg = this.logo;
+    if (!lg.on) return;
+    const y = (WIN_H - LOGO_AT.h) / 2;
+    for (const q of [lg.cur, lg.old]) {
+      if (!q.drawn || !q.pic.img) continue;
+      ctx.globalAlpha = Math.min(1, q.alpha / 255);
+      this._drawQuad(ctx, q.pic.img, 0, 0, q.pic.w, q.pic.h, LOGO_AT.x, y, q.pic.w, q.pic.h);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  /**
+   * In full screen the original has no menu bar; while the pointer is in the top 20 rows it draws a strip
+   * there instead, last of all, with a quit button at the left and a back-to-window button at the right
+   * (sub_0040fad0).
+   */
+  _paintBar(ctx) {
+    if (!this._barHit()) return;
+    if (this._barArt === undefined) {
+      this._barArt = null;
+      this._fetchBitmap('/api/img/menubar1?arc=frame').then((b) => { this._barArt = b ? b.img : null; });
+    }
+    const img = this._barArt;
+    if (img) this._drawQuad(ctx, img, 0, 0, img.width, img.height, 0, 0, img.width, img.height);
   }
 
   _paintPic(ctx, pic, alpha) {
@@ -636,7 +941,8 @@ export class StageRenderer extends StageCore {
     } else if (pic.img) {
       const w = pic.w * pic.scale;
       const h = pic.h * pic.scale;
-      ctx.drawImage(pic.img, 0, PIC_H - h, w, h); // pictures stand on the bottom edge of the picture area
+      // pictures stand on the bottom edge of the picture area
+      this._drawQuad(ctx, pic.img, 0, 0, pic.w, pic.h, 0, PIC_H - h, w, h);
     }
     ctx.globalAlpha = 1;
   }
@@ -655,7 +961,7 @@ export class StageRenderer extends StageCore {
     ctx.beginPath();
     ctx.rect(0, 0, VIEW_W, PIC_H);
     ctx.clip();
-    ctx.drawImage(pic.img, -sh.x, -sh.y, pic.w * pic.scale, pic.h * pic.scale);
+    this._drawQuad(ctx, pic.img, 0, 0, pic.w, pic.h, -sh.x, -sh.y, pic.w * pic.scale, pic.h * pic.scale);
     ctx.restore();
   }
 
@@ -667,7 +973,7 @@ export class StageRenderer extends StageCore {
       const x = l.x + (l.orbit ? l.orbit.ox : 0);
       const y = l.y + (l.orbit ? l.orbit.oy : 0);
       ctx.globalCompositeOperation = l.additive ? 'lighter' : 'source-over';
-      ctx.drawImage(l.pic.img, x, y, l.pic.w * sp.scale, l.pic.h * sp.scale);
+      this._drawQuad(ctx, l.pic.img, 0, 0, l.pic.w, l.pic.h, x, y, l.pic.w * sp.scale, l.pic.h * sp.scale);
     }
     ctx.globalCompositeOperation = 'source-over';
   }
@@ -677,7 +983,7 @@ export class StageRenderer extends StageCore {
       const img = zdf.frames[index];
       if (!img) continue;
       const s = zdf.scale;
-      ctx.drawImage(img, zdf.xo * s, zdf.yo * s + (dy || 0), zdf.w * s, zdf.h * s);
+      this._drawQuad(ctx, img, 0, 0, img.width, img.height, zdf.xo * s, zdf.yo * s + (dy || 0), zdf.w * s, zdf.h * s);
     }
   }
 
@@ -688,11 +994,11 @@ export class StageRenderer extends StageCore {
     if (!g) return;
     if (g.frame && ev.frame.drawn && ev.frame.pic.img) {
       ctx.globalAlpha = ev.frame.alpha / 255;
-      ctx.drawImage(ev.frame.pic.img, g.frame.x, g.frame.y, g.frame.w, g.frame.h);
+      this._drawQuad(ctx, ev.frame.pic.img, 0, 0, ev.frame.pic.w, ev.frame.pic.h, g.frame.x, g.frame.y, g.frame.w, g.frame.h);
     }
     if (ev.quad.drawn && ev.quad.pic.img) {
       ctx.globalAlpha = ev.quad.alpha / 255;
-      ctx.drawImage(ev.quad.pic.img, g.x, g.y, g.w, g.h);
+      this._drawQuad(ctx, ev.quad.pic.img, 0, 0, ev.quad.pic.w, ev.quad.pic.h, g.x, g.y, g.w, g.h);
     }
     ctx.globalAlpha = 1;
   }
@@ -701,21 +1007,21 @@ export class StageRenderer extends StageCore {
     const v = this.faceScale;
     for (const f of this.faces) {
       if (!f || f.placed === false) continue;
-      // Both kinds of face are drawn at the same scale; a pixel belongs to a piece when its centre does,
-      // which is what rounding up does here. Frame first, then the picture; a face whose picture could
-      // not be read shows its frame alone.
+      // Both kinds of face are drawn at the same scale. Frame first, then the picture; a face whose picture
+      // could not be read shows its frame alone. The frame of %face2 stands on half pixels, which is why
+      // it alone comes out sharp.
       const at = FACE_FRAME_AT[f.mode] || FACE_FRAME_AT[1];
       if (f.frame && f.frame.img) {
-        ctx.drawImage(f.frame.img, Math.ceil(f.x - at.x * v), Math.ceil(f.y - at.y * v), f.frame.w * v, f.frame.h * v);
+        this._drawQuad(ctx, f.frame.img, 0, 0, f.frame.w, f.frame.h, f.x - at.x * v, f.y - at.y * v, f.frame.w * v, f.frame.h * v);
       }
       // every face set shows the same 160 x 180 picture, whatever its resolution
-      if (f.pic && f.pic.img) ctx.drawImage(f.pic.img, Math.ceil(f.x), Math.ceil(f.y), 160 * v, 180 * v);
+      if (f.pic && f.pic.img) this._drawQuad(ctx, f.pic.img, 0, 0, f.pic.w, f.pic.h, f.x, f.y, 160 * v, 180 * v);
     }
   }
 
   _paintSubtitle(ctx) {
     const g = this.subtitleGeometry();
-    if (g && this.subtitle.img) ctx.drawImage(this.subtitle.img, g.x, g.y, g.w, g.h);
+    if (g && this.subtitle.img) this._drawQuad(ctx, this.subtitle.img, 0, 0, this.subtitle.img.width, this.subtitle.img.height, g.x, g.y, g.w, g.h);
     const t = this.subtitleText;
     if (!t) return;
     ctx.save();
@@ -787,68 +1093,14 @@ export class StageRenderer extends StageCore {
     ctx.restore();
   }
 
-  // The title screen is still the port's own arrangement of the original's title pictures.
-  _paintTitle(ctx, now) {
-    const a = this.titleAssets;
-    if (!a) return;
-    const grad = ctx.createLinearGradient(0, 0, 0, WIN_H);
-    grad.addColorStop(0, '#0d1a33');
-    grad.addColorStop(1, '#090e1a');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, VIEW_W, WIN_H);
-
-    if (a.sky) {
-      ctx.save();
-      ctx.globalAlpha = 0.85;
-      ctx.translate(VIEW_W / 2, WIN_H / 2);
-      ctx.rotate(now * 0.00004);
-      ctx.drawImage(a.sky, -VIEW_W * 0.65, -VIEW_W * 0.65, VIEW_W * 1.3, VIEW_W * 1.3);
-      ctx.restore();
-    }
-    if (a.bg) ctx.drawImage(a.bg, 0, 0, a.bg.width, a.bg.height, 0, (WIN_H - 768) / 2, VIEW_W, 768);
-    if (a.ring) {
-      ctx.save();
-      ctx.globalAlpha = 0.32;
-      ctx.translate(VIEW_W * 0.5, WIN_H * 0.44);
-      ctx.rotate(-now * 0.00018);
-      ctx.drawImage(a.ring, -320, -320, 640, 640);
-      ctx.restore();
-    }
-    if (a.logo1) {
-      const w = 640;
-      const h = (a.logo1.height / a.logo1.width) * w;
-      ctx.drawImage(a.logo1, (VIEW_W - w) / 2, 60, w, h);
-    }
-    if (a.logo2) {
-      const w = 220;
-      const h = (a.logo2.height / a.logo2.width) * w;
-      ctx.drawImage(a.logo2, VIEW_W / 2 + 120, 212, w, h);
-    }
-    if (a.copy) {
-      ctx.save();
-      ctx.globalAlpha = 0.78;
-      ctx.drawImage(a.copy, (VIEW_W - a.copy.width * 0.78) / 2, WIN_H - 134, a.copy.width * 0.78, a.copy.height * 0.78);
-      ctx.restore();
-    }
-  }
-
-  /** Thumbnail of the picture area for the save list. */
-  captureThumbnail() {
-    try {
-      const off = document.createElement('canvas');
-      off.width = 256;
-      off.height = 138;
-      off.getContext('2d').drawImage(this.canvas, 0, 0, VIEW_W, PIC_H, 0, 0, off.width, off.height);
-      return off.toDataURL('image/jpeg', 0.72);
-    } catch {
-      return '';
-    }
-  }
 }
 
 // The original asks Windows for the font its settings file names (`FONTNAME=System` as installed) in a
 // Japanese TrueType face; published screenshots show a gothic face.
 const MENU_FONT = '28px "MS Gothic", "Osaka-Mono", "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif';
+const JP_FONT = '"MS Gothic", "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif';
+// The three face sets of the FACE_TEXTURE_SIZE setting: 160 x 180, 228 x 256, 455 x 512.
+const FACE_SETS = ['face', 'face512', 'face1024'];
 const SUB_FONT = '26px "MS Gothic", "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif';
 const SUB_FONT_SMALL = '16px "MS Gothic", "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif';
 

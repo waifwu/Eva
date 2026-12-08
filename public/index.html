@@ -8,133 +8,82 @@
 </head>
 <body>
   <div id="app" class="app-shell">
-    <main class="viewport-frame" aria-label="Game Viewport">
-      <!-- The game window, 1024x666: the 1024x554 picture area and the band under it that holds the dialogue line -->
+    <main class="viewport-frame" aria-label="Game Window">
       <div class="stage-wrapper">
-      <div id="stage-container" class="stage-container">
-        <canvas id="stage-canvas" width="1024" height="666"></canvas>
+      <!-- The game's window: its menu bar, then the 1024x666 client area the game draws in -->
+      <div id="game-window" class="game-window">
+        <!-- The window menu of the original, as Windows draws it: three entries. The fourth, set apart at
+             the right, is not the original's: it holds what only this port has. -->
+        <div id="menubar" class="win-menubar" role="menubar" aria-label="Window menu">
+          <button type="button" class="win-menu-item" role="menuitem" id="menu-exit">Exit(<u>X</u>)</button>
+          <button type="button" class="win-menu-item" role="menuitem" id="menu-fullscreen">フルスクリーン切り替え(ALT+ENTER)</button>
+          <button type="button" class="win-menu-item" role="menuitem" id="menu-version">Version information(<u>A</u>)</button>
+          <span class="win-menu-gap"></span>
+          <button type="button" class="win-menu-item win-menu-port" role="menuitem" id="menu-port" aria-haspopup="true" aria-expanded="false" aria-controls="port-menu">Web port</button>
+          <div id="port-menu" class="win-popup" role="menu" hidden>
+            <div class="win-popup-head" data-i18n="language">Language</div>
+            <button type="button" class="win-popup-item" role="menuitemradio" data-lang="en">English</button>
+            <button type="button" class="win-popup-item" role="menuitemradio" data-lang="ru">Русский</button>
+            <button type="button" class="win-popup-item" role="menuitemradio" data-lang="ja">日本語</button>
+            <div class="win-popup-sep"></div>
+            <div class="win-popup-head" data-i18n="timingMode">Dialogue Pacing</div>
+            <button type="button" class="win-popup-item" role="menuitemradio" data-timing="sync" data-i18n="timingSync">Anime Voice-Sync (Original)</button>
+            <button type="button" class="win-popup-item" role="menuitemradio" data-timing="click" data-i18n="timingClick">Click-to-Advance</button>
+            <button type="button" class="win-popup-item" role="menuitemcheckbox" id="pm-show-jp" data-i18n="showJpSub">Show Japanese below subtitles</button>
+            <div class="win-popup-sep"></div>
+            <button type="button" class="win-popup-item" role="menuitemcheckbox" id="pm-auto" data-i18n="auto">Auto</button>
+            <button type="button" class="win-popup-item" role="menuitemcheckbox" id="pm-skip" data-i18n="skip">Skip</button>
+            <div class="win-popup-sep"></div>
+            <button type="button" class="win-popup-item" role="menuitem" id="pm-quicksave" data-i18n="quickSave">Quick Save</button>
+            <button type="button" class="win-popup-item" role="menuitem" id="pm-quickload" data-i18n="quickLoad">Quick Load</button>
+            <button type="button" class="win-popup-item" role="menuitem" id="pm-volume" data-i18n="volume">Volume</button>
+            <button type="button" class="win-popup-item" role="menuitem" id="pm-backlog" data-i18n="backlog">Log</button>
+            <button type="button" class="win-popup-item" role="menuitem" id="pm-chapters" data-i18n="chapters">Chapters</button>
+            <button type="button" class="win-popup-item" role="menuitem" id="pm-movie" data-i18n="openingMovie">Opening Movie</button>
+            <button type="button" class="win-popup-item" role="menuitem" id="pm-to-title" data-i18n="returnTitle">Return to Title</button>
+            <div class="win-popup-sep"></div>
+            <button type="button" class="win-popup-item" role="menuitem" id="pm-export" data-i18n="exportSaves">Export JSON</button>
+            <button type="button" class="win-popup-item" role="menuitem" id="pm-import" data-i18n="importSaves">Import JSON</button>
+            <button type="button" class="win-popup-item" role="menuitem" id="pm-unlock" data-i18n="unlockAllAlbum">Unlock All CGs</button>
+            <input type="file" id="input-import-saves" accept="application/json" hidden>
+          </div>
+        </div>
 
-        <!-- Subtle corner trigger to open Side Pause Menu (also Esc / Backspace) -->
-        <button
-          type="button"
-          id="drawer-open"
-          class="menu-trigger-btn"
-          aria-label="Open Menu (Esc / Backspace)"
-          aria-expanded="false"
-          aria-controls="pause-drawer"
-          title="Menu (Esc / Backspace)"
-        >☰</button>
+        <div id="stage-container" class="stage-container">
+          <canvas id="stage-canvas" width="1024" height="666"></canvas>
 
-        <!-- Title Screen Overlay (renders over live animated bg02 canvas) -->
-        <section id="title-overlay" class="title-overlay" aria-label="Title Menu">
-          <nav class="title-menu" aria-label="Main Menu">
-            <button type="button" id="btn-title-start" class="title-btn primary" data-i18n="start">New Game</button>
-            <button type="button" id="btn-title-continue" class="title-btn" data-i18n="continue" hidden>Continue</button>
-            <button type="button" id="btn-title-load" class="title-btn" data-i18n="load">Load Game</button>
-            <button type="button" id="btn-title-chapters" class="title-btn" data-i18n="chapters">Chapters</button>
-            <button type="button" id="btn-title-album" class="title-btn" data-i18n="album">CG Album</button>
-            <button type="button" id="btn-title-movie" class="title-btn" data-i18n="openingMovie">Opening Movie</button>
-            <button type="button" id="btn-title-settings" class="title-btn" data-i18n="settings">Settings</button>
-          </nav>
-        </section>
+          <!-- Opening movie, played by start.txt -->
+          <section id="movie-overlay" class="movie-overlay" hidden aria-label="Opening Movie">
+            <video id="opening-video" playsinline preload="metadata"></video>
+          </section>
 
-        <!-- Opening Movie Overlay -->
-        <section id="movie-overlay" class="movie-overlay" hidden aria-label="Opening Movie">
-          <video id="opening-video" playsinline preload="metadata"></video>
-          <button type="button" id="btn-skip-movie" class="skip-movie-btn" data-i18n="skipMovie">
-            Skip Opening [Space / Click]
-          </button>
-        </section>
+          <!-- A browser lets a page make sound only after a click: that click launches the game -->
+          <button type="button" id="launch-overlay" class="launch-overlay" hidden data-i18n="launch">Click to start</button>
 
-        <!-- Toast notification -->
-        <div id="stage-toast" class="stage-toast" role="status" aria-live="polite" hidden></div>
+          <!-- Toast notification (port options only) -->
+          <div id="stage-toast" class="stage-toast" role="status" aria-live="polite" hidden></div>
+        </div>
       </div>
       </div>
     </main>
   </div>
 
-  <!-- Side Pause Drawer (opens on Esc / Backspace or corner ☰ button) -->
-  <dialog class="Drawer" id="pause-drawer" aria-labelledby="pause-drawer-title">
-    <div class="Drawer-scroller">
-      <nav class="Drawer-sheet" aria-label="Pause Menu">
-        <div class="drawer-header">
-          <h1 id="pause-drawer-title" data-i18n="pauseTitle">Menu</h1>
-          <button type="button" id="drawer-close" class="close-btn" aria-label="Close menu" autofocus>✕</button>
-        </div>
-
-        <div class="drawer-body">
-          <button type="button" id="btn-drawer-resume" class="drawer-btn primary" data-i18n="resume">Resume</button>
-
-          <div class="drawer-section">
-            <span class="drawer-label" data-i18n="language">Language</span>
-            <div class="drawer-lang-row" role="group" aria-label="Language">
-              <button type="button" class="drawer-pill lang-btn" data-lang="en">EN</button>
-              <button type="button" class="drawer-pill lang-btn" data-lang="ru">RU</button>
-              <button type="button" class="drawer-pill lang-btn" data-lang="ja">日本語</button>
-            </div>
-          </div>
-
-          <div id="drawer-playback-group" class="drawer-section">
-            <div class="drawer-toggle-row">
-              <button type="button" id="btn-auto" class="drawer-pill" data-i18n="auto">Auto</button>
-              <button type="button" id="btn-skip" class="drawer-pill" data-i18n="skip">Skip</button>
-            </div>
-          </div>
-
-          <div class="drawer-nav-list">
-            <button type="button" id="btn-saveload" class="drawer-btn" data-i18n="saveLoad">Save / Load</button>
-            <button type="button" id="btn-backlog" class="drawer-btn" data-i18n="backlog">Log</button>
-            <button type="button" id="btn-chapters" class="drawer-btn" data-i18n="chapters">Chapters</button>
-            <button type="button" id="btn-album" class="drawer-btn" data-i18n="album">CG Album</button>
-            <button type="button" id="btn-settings" class="drawer-btn" data-i18n="settings">Settings</button>
-            <button type="button" id="btn-fullscreen" class="drawer-btn" data-i18n="fullscreen">Fullscreen</button>
-            <button type="button" id="btn-to-title" class="drawer-btn danger" data-i18n="returnTitle">Return to Title</button>
-          </div>
-
-          <p class="drawer-hint">Esc / Backspace · L</p>
-        </div>
-      </nav>
+  <!-- "Version information" box of the original (dialog resource 104) -->
+  <dialog id="dlg-version" class="win-dialog" aria-labelledby="dlg-version-title">
+    <div class="win-dialog-title" id="dlg-version-title"></div>
+    <div class="win-dialog-body">
+      <div id="dlg-version-text" class="win-dialog-text"></div>
+      <form method="dialog"><button type="submit" class="win-button" autofocus>OK</button></form>
     </div>
   </dialog>
 
-  <!-- Save / Load Modal -->
-  <dialog id="dlg-saveload" class="game-dialog" closedby="any" aria-labelledby="dlg-saveload-title">
-    <div class="dialog-header">
-      <h1 id="dlg-saveload-title" data-i18n="saveLoad">Save / Load</h1>
-      <div class="dialog-header-actions">
-        <button type="button" id="btn-export-saves" class="small-btn" data-i18n="exportSaves">Export JSON</button>
-        <button type="button" id="btn-import-saves" class="small-btn" data-i18n="importSaves">Import JSON</button>
-        <input type="file" id="input-import-saves" accept="application/json" hidden>
-        <form method="dialog"><button type="submit" class="close-btn" aria-label="Close">✕</button></form>
-      </div>
-    </div>
-    <div id="save-slots-grid" class="save-slots-grid"></div>
-  </dialog>
-
-  <!-- Settings Modal -->
+  <!-- Volume (port option) -->
   <dialog id="dlg-settings" class="game-dialog dialog-narrow" closedby="any" aria-labelledby="dlg-settings-title">
     <div class="dialog-header">
-      <h1 id="dlg-settings-title" data-i18n="settings">Settings</h1>
+      <h1 id="dlg-settings-title" data-i18n="volume">Volume</h1>
       <form method="dialog"><button type="submit" class="close-btn" aria-label="Close">✕</button></form>
     </div>
     <div class="settings-body">
-      <div class="setting-row">
-        <label for="set-lang" data-i18n="language">Language</label>
-        <select id="set-lang" class="setting-select">
-          <option value="en">English (2006 SE)</option>
-          <option value="ru">Русский (1997 + EN SE scenes)</option>
-          <option value="ja">日本語 (Original)</option>
-        </select>
-      </div>
-
-      <div class="setting-row">
-        <label for="set-timing" data-i18n="timingMode">Dialogue Pacing</label>
-        <select id="set-timing" class="setting-select">
-          <option value="sync" data-i18n="timingSync">Anime Voice-Sync (Original)</option>
-          <option value="click" data-i18n="timingClick">Click-to-Advance</option>
-        </select>
-      </div>
-
       <div class="setting-row">
         <label for="set-vol-voice"><span data-i18n="voiceVolume">Voice Volume</span> <output id="out-vol-voice">90%</output></label>
         <input type="range" id="set-vol-voice" min="0" max="100" value="90">
@@ -150,12 +99,6 @@
         <input type="range" id="set-vol-se" min="0" max="100" value="75">
       </div>
 
-      <div class="setting-row checkbox-row">
-        <label for="set-show-jp" class="checkbox-label">
-          <input type="checkbox" id="set-show-jp" class="visually-hidden-fallback">
-          <span data-i18n="showJpSub">Show Japanese below subtitles</span>
-        </label>
-      </div>
     </div>
   </dialog>
 
@@ -176,35 +119,6 @@
     </div>
     <p class="dialog-note" data-i18n="chaptersNote">Jump directly to story chapters, 2006 Special Edition bonus scenes, or any of the 4 endings.</p>
     <div id="chapters-list" class="chapters-list"></div>
-  </dialog>
-
-  <!-- CG Album Modal -->
-  <dialog id="dlg-album" class="game-dialog dialog-wide" closedby="any" aria-labelledby="dlg-album-title">
-    <div class="dialog-header">
-      <h1 id="dlg-album-title" data-i18n="album">CG Album</h1>
-      <div class="dialog-header-actions">
-        <span id="album-counter" class="album-counter"></span>
-        <button type="button" id="btn-unlock-album" class="small-btn" data-i18n="unlockAllAlbum">Unlock All CGs</button>
-        <form method="dialog"><button type="submit" class="close-btn" aria-label="Close">✕</button></form>
-      </div>
-    </div>
-    <div id="album-grid" class="album-grid"></div>
-    <div id="album-pager" class="album-pager">
-      <button type="button" id="btn-album-prev" class="small-btn">◀</button>
-      <span id="album-page-info">1 / 1</span>
-      <button type="button" id="btn-album-next" class="small-btn">▶</button>
-    </div>
-  </dialog>
-
-  <!-- CG Lightbox Modal -->
-  <dialog id="dlg-lightbox" class="game-dialog dialog-lightbox" closedby="any" aria-labelledby="dlg-lightbox-title">
-    <div class="dialog-header">
-      <h1 id="dlg-lightbox-title">CG Preview</h1>
-      <form method="dialog"><button type="submit" class="close-btn" aria-label="Close">✕</button></form>
-    </div>
-    <div class="lightbox-body">
-      <img id="lightbox-img" alt="">
-    </div>
   </dialog>
 
   <script type="module" src="/js/main.js"></script>
