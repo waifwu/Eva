@@ -818,13 +818,17 @@ export class AlbumPanel {
   }
 
   /**
-   * A thumbnail click, the frame after it (sub_00409ed0). A picture that is not unlocked does nothing,
-   * and the slots stay dead until select is armed again. One with a setJump entry of n = 0 returns to the
-   * script; any other opens the preview.
+   * A thumbnail click, the frame after it (sub_00409ed0). A picture that is not unlocked does nothing.
+   * In the original the slots then stay dead until the album is reopened, since nothing re-arms them; the
+   * port wakes them again so the other thumbnails keep working. One with a setJump entry of n = 0 returns
+   * to the script; any other opens the preview.
    */
   _thumbChosen(slot) {
     const name = this.names[slot];
-    if (!name || !this.unlocked[slot]) return;
+    if (!name || !this.unlocked[slot]) {
+      this.slotsDead = false;
+      return;
+    }
     const stem = stemOf(name);
     const k = this.jumps.findIndex((j) => sameText(j.name, stem));
     this.c1 = k;
