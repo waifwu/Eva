@@ -117,7 +117,8 @@ class Channel {
     this.fadeTimer = null;
     this.blocked = false;      // the browser refused to start playback before a user gesture
     this.pausedByMenu = false;
-    this.gen = 0;          // goes up with every play and stop; what an older one started is dropped
+    this.heldByClick = false;  // the port's Click pacing holds the voice until the click
+    this.gen = 0;         // goes up with every play and stop; what an older one started is dropped
     this.starting = false; // asked to play, the browser has not been told yet
     this.mix = undefined;  // GainNode the channel's sounds feed, holding its level; null without Web Audio
     this.fade = null;      // Fader of that level
@@ -227,7 +228,7 @@ class Channel {
   }
 
   /** Starts a track; resolves once the browser is really playing it (or cannot). */
-  play(name, loop, arc = null) {
+  play(name, loop, arc = null, from = 0) {
     const key = String(name || '').trim().toLowerCase();
     if (!key) return Promise.resolve();
     // a play command drops a running fade-out but keeps a fade-in that was asked for first (0x45860d)
@@ -239,6 +240,7 @@ class Channel {
     this.loop = !!loop;
     this.blocked = false;
     this.pausedByMenu = false;
+    this.heldByClick = false;
     this.starting = true;
     const url = urlOf(key, arc);
     return new Promise((resolve) => {
@@ -249,15 +251,19 @@ class Channel {
         this.clear();
         this.apply(0);
         const fromMemory = this.loop && this.mix && this.group !== 'bgm';
-        (fromMemory ? this.startLoop(url, gen) : this.startElement(url, gen)).then(done, done);
+        (fromMemory ? this.startLoop(url, gen) : this.startElement(url, gen, from)).then(done, done);
       }, done);
     });
   }
 
-  startElement(url, gen) {
+  startElement(url, gen, from = 0) {
     const el = this.el;
     el.loop = this.loop;
     el.src = url;
+    // set before the track has loaded, this is where it starts
+    if (from > 0) {
+      try { el.currentTime = from; } catch { /* plays from the start */ }
+    }
     return new Promise((resolve) => {
       let timer = null;
       const done = () => {
@@ -324,6 +330,7 @@ class Channel {
     this.track = null;
     this.blocked = false;
     this.pausedByMenu = false;
+    this.heldByClick = false;
     this.starting = false;
     this.whenQuiet(() => {
       this.clear();
@@ -365,7 +372,7 @@ class Channel {
       return;
     }
     this.fadeTimer = setInterval(() => {
-      if (this.pausedByMenu) return;
+      if (this.pausedByMenu || this.heldByClick) return;
       this.level = Math.max(0, this.level - FADE_OUT_STEP);
       this.apply(SEGMENT_MS / 1000);
       if (this.level <= 0) this.stop(); // the channel stops itself once silent
@@ -378,8 +385,53 @@ class Channel {
     if (this.starting || this.buffered) return true;
     if (this.el.error) return false;
     if (this.el.ended) return false;
-    if (this.el.paused) return this.pausedByMenu || this.blocked;
+    if (this.el.paused) return this.pausedByMenu || this.heldByClick || this.blocked;
     return true;
+  }
+
+  /**
+   * The port's Click pacing: holds a one-shot track while the script waits for a click, and lets it go
+   * again. A pause menu opened meanwhile keeps it held when it closes.
+   */
+  hold(on) {
+    if (on) {
+      if (!this.track || this.loop || this.heldByClick) return;
+      this.flush();
+      if (!this.pausedByMenu && (this.el.paused || this.el.ended)) return;
+      this.heldByClick = true;
+      if (this.pausedByMenu) return;
+      // the script's clock stopped now; the track goes on for the few ms its gate takes to close, so it is
+      // put back to here, or every held line would leave the voice that much ahead of the text
+      const at = this.el.currentTime;
+      const gen = this.gen;
+      this.whenQuiet(() => {
+        this.el.pause();
+        if (gen === this.gen && this.heldByClick) {
+          try { this.el.currentTime = at; } catch { /* not seekable */ }
+        }
+      });
+    } else if (this.heldByClick) {
+      this.heldByClick = false;
+      this.flush();
+      if (!this.track || this.pausedByMenu) return;
+      this.el.play().then(() => this.open(GATE_S), () => {});
+    }
+  }
+
+  /** Moves a one-shot track `seconds` further on (Click pacing: a click before the line has run out). */
+  skip(seconds) {
+    if (!this.track || this.loop || this.buffered || !(seconds > 0)) return;
+    this.flush();
+    if (this.el.ended) return;
+    const gen = this.gen;
+    const wasHeard = this.sounding();
+    this.whenQuiet(() => {
+      if (gen !== this.gen) return;
+      const end = Number.isFinite(this.el.duration) ? this.el.duration : Infinity;
+      try { this.el.currentTime = Math.min(end, this.el.currentTime + seconds); } catch { /* not seekable yet */ }
+      // the gate closed around the jump; it opens once the new spot plays
+      if (wasHeard) this.el.addEventListener('seeked', () => this.open(GATE_S), { once: true });
+    });
   }
 
   setPaused(paused) {
@@ -399,7 +451,7 @@ class Channel {
     } else if (this.pausedByMenu) {
       this.pausedByMenu = false;
       this.flush();
-      if (!this.track) return;
+      if (!this.track || this.heldByClick) return;
       // picked up mid-wave, so the gate opens over a few milliseconds
       if (this.buffered) {
         this.open(GATE_S);
@@ -529,6 +581,21 @@ export class AudioEngine {
 
   // ---- used by the port's own UI ----
 
+  /** Click pacing: holds the voice while a line waits for the click (false lets it go on). */
+  holdVoice(on) {
+    this.voice.hold(on);
+  }
+
+  /** Click pacing: a click before the line ran out moves the voice on by the same time as the stopwatch. */
+  skipVoice(seconds) {
+    this.voice.skip(seconds);
+  }
+
+  /** The run ended during a held line: the hold is forgotten and the voice stays silent. */
+  dropVoiceHold() {
+    this.voice.heldByClick = false;
+  }
+
   playBgm(name, loop = true, continueIfSame = false) {
     if (continueIfSame) return this.continueMusic(name, loop);
     return this.music.play(name, loop, 'music');
@@ -551,13 +618,36 @@ export class AudioEngine {
       v: 2,
       music: this.music.track && this.music.isActive() ? { track: this.music.track } : null,
       volumes: { music: this.music.volume, voice: this.voice.volume, se1: this.se1.volume, se2: this.se2.volume },
-      // looping sounds are picked up again; a one-shot is not replayed
+      // looping sounds are picked up again
       loops: { voice: loopOf(this.voice), se1: loopOf(this.se1), se2: loopOf(this.se2) },
+      // a scene's voice recording, which its lines are timed against, comes back where it was
+      voice: this.voice.track && !this.voice.loop && this.voice.isActive()
+        ? { track: this.voice.track, arc: this.voice.arc, at: this.voice.el.currentTime || 0 }
+        : null,
     };
   }
 
-  importState(st, sceneStem = '') {
+  /**
+   * Puts a quick save's sound back. `guess` is the scene's voice the script says should be running, for a
+   * save from before saves kept the voice. Resolves, once the voice is playing, to how far it has moved on
+   * from where it was asked to start (in seconds), so the scene's clock can be set to match; to null when
+   * there is no voice to put back.
+   */
+  importState(st, sceneStem = '', guess = null) {
     this.stopAll();
+    const v = st && st.v === 2 && 'voice' in st ? st.voice : guess;
+    let voiceReady = Promise.resolve(null);
+    if (v?.track && v.at >= 0) {
+      voiceReady = this.voice.play(v.track, false, v.arc || null, v.at).then(() => {
+        const el = this.voice.el;
+        return this.voice.track === v.track && !el.paused ? Math.max(0, el.currentTime - v.at) : 0;
+      });
+    }
+    this._importRest(st, sceneStem);
+    return voiceReady;
+  }
+
+  _importRest(st, sceneStem) {
     if (!st) return;
     if (st.v === 2) {
       for (const [name, v] of Object.entries(st.volumes || {})) this.setVolume(name, v);

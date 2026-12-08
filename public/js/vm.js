@@ -209,7 +209,8 @@ export class ScriptVM {
     // %timer.start moves it.
     this.timerStartMs = this.clock.now();
     this.timerRunning = false;
-    this.timerBase = 0;   // target of the last .start / .wait / .delta, in ticks (0x5c2044)
+    this._clickHeldAt = null; // Click pacing: the stopwatch reading held while a line waits for the click
+    this.timerBase = 0;  // target of the last .start / .wait / .delta, in ticks (0x5c2044)
     this.loopCut = null;  // tick at which an armed %timer.loopcut.wait ends the running loop (0x5c2050)
     this.onKeyJumpTarget = null;
 
@@ -340,6 +341,10 @@ export class ScriptVM {
     this.running = false;
     this.paused = false;
     this._pauseStartedMs = 0; // the pause ends with the run; left set, it would hold the next script's stopwatch
+    if (this._clickHeldAt !== null) {
+      this._clickHeldAt = null; // so is a Click pacing hold
+      this.audio.dropVoiceHold?.();
+    }
     this.autoMode = false;
     this.skipMode = false;
     this.onKeyJumpTarget = null;
@@ -514,12 +519,14 @@ export class ScriptVM {
 
   /** Ticks on the stopwatch (10 ms each); frozen while the pause menu is open. */
   _stopwatchTicks() {
+    if (this._clickHeldAt !== null) return this._clickHeldAt;
     const now = this.clock.now();
     const held = this._pauseStartedMs > 0 ? now - this._pauseStartedMs : 0;
     return (now - this.timerStartMs - held) / TICK_MS;
   }
 
   _setStopwatch(ticks) {
+    if (this._clickHeldAt !== null) this._clickHeldAt = ticks;
     const now = this.clock.now();
     const held = this._pauseStartedMs > 0 ? now - this._pauseStartedMs : 0;
     this.timerStartMs = now - held - ticks * TICK_MS;
@@ -633,10 +640,28 @@ export class ScriptVM {
       return;
     }
 
-    // The port's optional click-to-advance mode: pause after a dialogue line until the user clicks.
+    // The port's optional click-to-advance mode. A scene's voice is one recording the lines are timed against,
+    // so the line runs to its time as with Voice Sync, then the stopwatch and the voice hold together until
+    // the click. A click before that time moves both on to it: the rest of the line's voice is skipped.
     if (this.timingMode === 'click' && hadRecentDialogue) {
-      await this._waitClick(token);
-      if (token === this.runToken && this._stopwatchTicks() < targetTicks) this._setStopwatch(targetTicks);
+      const reason = await this._waitFor(() => this._stopwatchTicks() >= targetTicks, token, true);
+      if (token !== this.runToken) return;
+      if (reason === 'time') {
+        this._clickHeldAt = this._stopwatchTicks();
+        this.audio.holdVoice?.(true);
+        await this._waitClick(token);
+        if (token !== this.runToken) return;
+        const held = this._clickHeldAt;
+        this._clickHeldAt = null;
+        this._setStopwatch(held);
+        this.audio.holdVoice?.(false);
+      } else if (reason === 'click') {
+        const ahead = targetTicks - this._stopwatchTicks();
+        if (ahead > 0) {
+          this._setStopwatch(targetTicks);
+          this.audio.skipVoice?.((ahead * TICK_MS) / 1000);
+        }
+      }
       return;
     }
 
@@ -1745,6 +1770,25 @@ export class ScriptVM {
     this._loop(token);
   }
 
+  /**
+   * For a quick save made before saves kept the voice: the scene's voice recording and where in it the save
+   * was, read from the script. A timed scene starts its recording on the line before its `%timer.start`.
+   */
+  _sceneVoiceAt(sc, pc, ticks) {
+    const ins = sc?.instructions || [];
+    for (let i = Math.min(pc, ins.length) - 1; i >= 1; i--) {
+      const x = ins[i];
+      if (x.op !== 'cmd') continue;
+      if (x.cmd === '%sound.stop' || x.cmd === 'voice.stop' || x.cmd === 'voice.wait') return null;
+      if (x.cmd !== '%timer.start') continue;
+      const p = ins[i - 1];
+      if (p.op !== 'cmd' || (p.cmd !== '%sound.play' && p.cmd !== 'voice.play') || !p.args?.[0]) return null;
+      const at = (ticks - this._intArg(x.args?.[0])) / (1000 / TICK_MS);
+      return at >= 0 ? { track: String(p.args[0]).trim().toLowerCase(), at } : null;
+    }
+    return null;
+  }
+
   exportState() {
     const at = this._gamePosition();
     return {
@@ -1813,12 +1857,19 @@ export class ScriptVM {
     this.timerBase = Number(tm.base) || 0;
     this.loopCut = Number.isFinite(tm.loopCut) ? tm.loopCut : null;
 
+    const savedTicks = (Number(tm.elapsedMs) || 0) / TICK_MS;
     await this.stage.importState(saveData.stage);
-    this.audio.importState(saveData.audio, saveData.scriptStem);
+    if (token !== this.runToken) return;
+    const voiceReady = this.audio.importState(saveData.audio, saveData.scriptStem, this._sceneVoiceAt(sc, this.pc, savedTicks));
     this.cb.onLocation(this.location, this.sceneTitle);
     if (this.cb.onScript) this.cb.onScript(String(sc.stem || '').toLowerCase());
     if (this.currentDialogue) this.cb.onDialogue(this.currentDialogue);
     else this.cb.onClearDialogue();
+    // the scene's voice recording plays on from where it was; the clock waits for it, so the lines that
+    // follow come with their voice
+    const moved = await voiceReady;
+    if (token !== this.runToken) return;
+    if (moved !== null && this.timerRunning) this._setStopwatch(savedTicks + moved * (1000 / TICK_MS));
 
     this.running = true;
     this._loop(token);
