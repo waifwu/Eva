@@ -8,8 +8,9 @@
  * the title's own pictures (BG02, BG02tl01, BG02tl02, BG02COPY), read from the player's copy of the game like
  * every other picture. The tabs and Start are the title menu's boxes (select2) with the port's orange light
  * in their glass, and the chosen one flashes as the title's does before it goes on. The pages are the Pause
- * Panel's screen: the honeycomb, brackets in the corners, the head with its warning stripes, serif capitals
- * and the orange line work.
+ * Panel's screen: the honeycomb, brackets in the corners, the head with its warning stripes, capitals and
+ * the orange line work. Its text is in a plain sans-serif face, headings and plates included: easier to read
+ * than the panel's serif, which only the logo's stand-in keeps.
  *
  * Unlike the panels it is page content rather than a picture on the canvas: its text wraps in every
  * language, the page scrolls, the link can be followed and the tabs work from the keyboard.

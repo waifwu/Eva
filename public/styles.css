@@ -148,7 +148,8 @@ html, body {
 
 /* ---- The page the port opens on (front.js) ----
    The title screen's ground, lettering and menu boxes over the Pause Panel's screen. It is page content, so
-   it scrolls and its sizes are the page's own rather than the game window's. */
+   it scrolls and its sizes are the page's own rather than the game window's. All its text is in --front-sans,
+   which reads more easily than the panel's serif; --front-serif is left to the logo's stand-in. */
 .front {
   --front-orange: #f39800;
   --front-deep: #8a4f00;
@@ -369,7 +370,7 @@ html, body {
 .front-pane-title {
   margin: 0;
   color: var(--front-white);
-  font: 700 27px / 1 var(--front-serif);
+  font: 700 25px / 1 var(--front-sans);
   text-transform: uppercase;
 }
 
@@ -378,7 +379,7 @@ html, body {
   flex-direction: column;
   align-items: flex-end;
   margin-left: auto;
-  font-family: var(--front-serif);
+  font-family: var(--front-sans);
   line-height: 1.2;
   text-align: right;
 }
@@ -411,7 +412,7 @@ html, body {
   padding-top: 8px;
   border-top: 1px solid var(--front-deep);
   color: var(--front-orange);
-  font: 13px / 1.4 var(--front-serif);
+  font: 12px / 1.4 var(--front-sans);
 }
 
 .front-pane-foot p { margin: 0; }
@@ -426,7 +427,7 @@ html, body {
 
 .front-lead p:first-child {
   color: var(--front-white);
-  font: 700 21px / 1.4 var(--front-serif);
+  font: 700 19px / 1.5 var(--front-sans);
 }
 
 .front-sect { margin-top: 36px; }
@@ -438,7 +439,7 @@ html, body {
   gap: 10px;
   margin: 0 0 8px;
   color: var(--front-white);
-  font: 700 20px / 1.2 var(--front-serif);
+  font: 700 18px / 1.2 var(--front-sans);
   text-transform: uppercase;
 }
 
@@ -478,7 +479,7 @@ html, body {
   padding: 1px 7px;
   border: 1px solid var(--front-orange);
   color: var(--front-orange);
-  font: 700 11px / 1.4 var(--front-serif);
+  font: 700 10px / 1.4 var(--front-sans);
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
@@ -507,7 +508,7 @@ html, body {
 .front-node-title {
   margin: 10px 0 6px;
   color: var(--front-white);
-  font: 700 21px / 1.2 var(--front-serif);
+  font: 700 19px / 1.25 var(--front-sans);
 }
 
 .front-main p { margin: 0; color: var(--front-dim); font-size: 15px; }
@@ -533,7 +534,7 @@ html, body {
   border-left: 7px solid var(--front-orange);
 }
 
-.front-more h4 { margin: 0; color: var(--front-white); font: 700 17px / 1.3 var(--front-serif); }
+.front-more h4 { margin: 0; color: var(--front-white); font: 700 15px / 1.3 var(--front-sans); }
 .front-more p { margin: 2px 0 0; color: var(--front-dim); font-size: 15px; }
 
 .front-source {
@@ -545,14 +546,14 @@ html, body {
   text-decoration: none;
 }
 
-.front-source-url { font: 700 18px / 1.3 var(--front-serif); text-decoration: underline; text-underline-offset: 3px; }
+.front-source-url { font: 700 16px / 1.3 var(--front-sans); text-decoration: underline; text-underline-offset: 3px; }
 .front-source:hover { --front-line: var(--front-orange); }
 
 /* ---- Download ---- */
 .front-empty {
   margin: 60px 0 66px;
   color: var(--front-dim);
-  font: 700 19px / 1.4 var(--front-serif);
+  font: 700 17px / 1.4 var(--front-sans);
   text-align: center;
 }
 
@@ -597,7 +598,7 @@ html, body {
   box-shadow: inset 0 0 0 1px #ffd27a, 0 0 10px rgba(243, 152, 0, 0.85);
 }
 
-.front-lang-name { color: var(--front-white); font: 700 21px / 1.2 var(--front-serif); }
+.front-lang-name { color: var(--front-white); font: 700 19px / 1.2 var(--front-sans); }
 .front-lang-desc { color: var(--front-dim); font-size: 14px; line-height: 1.45; }
 
 .front-go { display: flex; flex-direction: column; align-items: center; padding-top: 40px; }
@@ -629,7 +630,7 @@ html, body {
   padding: 2px 8px;
   border: 1px solid var(--front-deep);
   color: var(--front-orange);
-  font: 700 12px / 1.5 var(--front-serif);
+  font: 700 11px / 1.5 var(--front-sans);
   text-transform: uppercase;
 }
 
@@ -657,7 +658,7 @@ html, body {
   .front-tab { flex: 1 1 0; padding: 0 16px; font-size: 18px; }
   .front-pane-title { font-size: 22px; }
   .front-status { display: none; }
-  .front-lead p:first-child { font-size: 19px; }
+  .front-lead p:first-child { font-size: 17px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
