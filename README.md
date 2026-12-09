@@ -21,7 +21,7 @@ The page opens on three tabs: `About` (what the port is, what it adds and how it
 
 On a touch screen every one of these has a gesture ([public/js/main.js](public/js/main.js), `bindEvents`):
 - **Tap**: a click; the next line, or the button under the finger
-- **Swipe down** anywhere, or the **`PAUSE` tab** (it stays down while a finger is in use): open the Pause Panel, in a scene, as `Esc` does
+- **Swipe down** anywhere, or the **`PAUSE` tab**: open the Pause Panel, in a scene, as `Esc` does. A tap at the top right corner of the picture brings the tab down (the line stays where it is), a tap on it opens the panel, and a tap anywhere else sends it back up
 - **Touch and hold** (half a second): back, as a right click, wherever a right click goes back; the phone gives a short buzz where the browser allows it. Held still on a scroll arrow or bar, it keeps scrolling, as the held mouse button does
 - **Two fingers held**: Skip, as `Ctrl` held; it stops when a finger lifts
 - **Drag**: a volume gauge or a scroll bar's thumb follows the finger, as with the mouse button held; on a list (the save panel, the Pause Panel's pages, the flowchart) the list moves with the finger; on an album picture, the picture moves

@@ -387,7 +387,18 @@ export class PausePanel {
     const m = this.host.mouse;
     const r = this._tabRect();
     if (m.x >= r.x && m.x < r.x + r.w && m.y >= r.y && m.y < r.y + r.h) return true;
-    if (!this.host.finger || !this.model || !this.model.canOpen()) return false;
+    return this.fingerAtTab();
+  }
+
+  /**
+   * The port's: a finger's last tap was at the tab's corner, out or not. A finger points nowhere between
+   * taps, so the tab comes down at a tap there (taken by the stage, so the line stays) and the next opens
+   * the panel; a tap anywhere else sends it back up, as the mouse leaving the top edge does.
+   */
+  fingerAtTab() {
+    if (!this.host.finger || this.visible || !this.model || !this.model.canOpen()) return false;
+    const m = this.host.mouse;
+    const r = this._tabRect();
     const T = L.tab;
     return m.x >= r.x - T.fingerPad && m.x < this.host.viewW && m.y >= r.y && m.y < r.y + T.fingerH;
   }
@@ -535,11 +546,10 @@ export class PausePanel {
 
   step() {
     this._clock++;
-    // the tab comes down while the pointer is near the top of the window
+    // the tab comes down while the pointer is near the top of the window, or a finger's last tap was at it
     const m = this.host.mouse;
     const can = !this.visible && this.model && this.model.canOpen();
-    // a finger points nowhere between touches: for one (the port's) the tab stays out
-    const want = can && (this.host.finger || (m.y >= 0 && m.y < this.host.topInset + L.tab.zone)) ? 1 : 0;
+    const want = can && ((m.y >= 0 && m.y < this.host.topInset + L.tab.zone) || this.fingerAtTab()) ? 1 : 0;
     this._tabK = clamp(this._tabK + (want ? 0.2 : -0.2), 0, 1);
 
     if (this._state === 0) return;

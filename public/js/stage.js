@@ -415,6 +415,7 @@ export class StageRenderer extends StageCore {
       if (this.onPauseTab) this.onPauseTab();
       return true;
     }
+    if (b === 0 && this.pause.fingerAtTab()) return true; // a finger's first tap there brings the tab down
     if (b !== 0 && b !== 2) {
       // the middle button means something to the album's picture view only
       if (this._busy.album || this.album.previewing) this.album.pointerDown(b);
