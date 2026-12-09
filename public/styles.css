@@ -184,7 +184,7 @@ html, body {
   position: fixed;
   inset: 0;
   z-index: -1;
-  background: #000 url("/api/img/BG02") center / cover no-repeat;
+  background: #000 url("/api/img/BG02?arc=bg02") center / cover no-repeat;
 }
 
 .front-ground::after {

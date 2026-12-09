@@ -165,12 +165,13 @@ import { ROUTE, choiceKey } from './flow.js';
 const SILENT_GAP = /^(%face(2|X|close|closeAll|Formation)?|%timer\.(wait|delta))$/;
 const TICK_MS = 10;         // one script timer tick
 
-// The lists of the settings screen (name tables 0x4f0f14, 0x4f0f20, 0x4f0f2c).
+// The Face Size list of the settings screen (name table 0x4f0f2c).
 const QUALITY = {
-  event: ['740x400pixel', '1024x554pixel', '1894x1024pixel'],
-  faceTexture: ['160x180pixel', '228x256pixel', '455x512pixel'],
   faceScale: ['大', '中', '小', '極小'],
 };
+// The boxes of the settings row the port leaves out: it always shows the largest pictures, films and faces
+// (PICTURE_SET in stage-core.js, and the server's faces), so there is no texture size to choose.
+const FIXED_SETTINGS = new Set(['Event Texture Size', 'Face Texture Size']);
 const BACK_LABEL = '戻る'; // first item of each of those lists, fixed in the program (0x4efbe0)
 // The select02 row shows these in the reader's language (ui-words.js), as it does the scripts' labels.
 // The scenes the 2006 edition added. The 1997 Russian translation has no lines for them, so in Russian the
@@ -247,9 +248,9 @@ export class ScriptVM {
     this.musicName = '';
     this._albumC1 = -1;
 
-    // The picture-quality settings of the settings screen, as indexes into its lists (the game keeps them
-    // in its ini file: EVENT_TEXTURE_SIZE, FACE_TEXTURE_SIZE, FACE_SCALE, each one more than the index).
-    this.quality = { event: 2, faceTexture: 0, faceScale: 2 };
+    // The Face Size setting, as an index into its list (the game keeps it in its ini file as FACE_SCALE,
+    // one more than the index).
+    this.quality = { faceScale: 2 };
   }
 
   setQuality(q) {
@@ -823,9 +824,12 @@ export class ScriptVM {
         if (ins.op === 'select02' || ins.op === 'select02can') {
           // the row of boxes of the title and settings screens; the list ends at the first empty label
           const blank = ins.options.findIndex((label) => !String(label ?? '').length);
-          const labels = (blank >= 0 ? ins.options.slice(0, blank) : ins.options).slice(0, 40).map(String);
-          let r = await this._select02(labels, { cancel: ins.op === 'select02can' });
+          const all = (blank >= 0 ? ins.options.slice(0, blank) : ins.options).slice(0, 40).map(String);
+          // the boxes shown, each with the number the script gives it
+          const boxes = all.map((label, i) => ({ label, n: i + 1 })).filter((b) => !FIXED_SETTINGS.has(b.label.trim()));
+          let r = await this._select02(boxes.map((b) => b.label), { cancel: ins.op === 'select02can' });
           if (token !== this.runToken) return;
+          if (r >= 1 && r <= boxes.length) r = boxes[r - 1].n;
           if (r === 1 && this._isTitleStart() && this.cb.onStartChoice) {
             // the port's own: Start asks New Game or Continue (the quick save) when there is a quick save
             const pick = await this.cb.onStartChoice();
@@ -1682,8 +1686,8 @@ export class ScriptVM {
       if (this.stage.select02Message) await this.stage.select02Message(args[0] || '');
       return hadRecentDialogue;
     }
-    if (cmd === 'select02.Resolution' || cmd === 'select02.EventTextureSize' || cmd === 'select02.FaceTextureSize' || cmd === 'select02.FaceScale') {
-      const kind = { Resolution: 'resolution', EventTextureSize: 'event', FaceTextureSize: 'faceTexture', FaceScale: 'faceScale' }[cmd.slice(9)];
+    if (cmd === 'select02.Resolution' || cmd === 'select02.FaceScale') {
+      const kind = cmd === 'select02.Resolution' ? 'resolution' : 'faceScale';
       await this._qualityList(kind, token);
       return false;
     }

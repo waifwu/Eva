@@ -10,7 +10,7 @@
  * comes out half a pixel soft and half a pixel right of and below where a canvas would put it. `_drawQuad`
  * reproduces that for every flat picture; the layers the title screen tilts are drawn with WebGL.
  */
-import { StageCore, FRAME_MS, VIEW_W, PIC_H, WIN_H, LINE_BITMAP_H } from './stage-core.js';
+import { StageCore, FRAME_MS, VIEW_W, PIC_H, WIN_H, LINE_BITMAP_H, PICTURE_SET } from './stage-core.js';
 import { fontFamily, fontWeight, JAPANESE } from './fonts.js';
 import { QuadGL, M } from './gl-quads.js';
 import { camera, layerWorld, LOGO_AT, BG03_NAMES } from './title-layers.js';
@@ -19,10 +19,16 @@ import { SavePanel } from './panel-save.js';
 import { AlbumPanel } from './panel-album.js';
 import { PausePanel } from './panel-pause.js';
 import { pictureName, letters, letter } from './lettering.js';
+import { andMask } from './and-mask.js';
 import { TITLE_NAMES } from './title-logo.js';
+import { DecodedCache } from './decoded-cache.js';
 
 const MAX_STEPS_PER_PAINT = 18;  // a quarter of a second of catching up, then time is dropped
-const BITMAP_CACHE = 96;
+// Decoded pictures and films kept, in bytes (decoded-cache.js): about 70 of the largest pictures, and many more
+// of the usual 1024 x 554 ones, faces and lines
+const DECODED_BUDGET = 512 * 2 ** 20;
+const bitmapBytes = (b) => b.w * b.h * 4;
+const filmBytes = (f) => f.frames.reduce((n, fr) => n + (fr ? fr.width * fr.height * 4 : 0), 0);
 
 // A face's position is the top-left corner of its picture; its frame is drawn this far up and to the left
 // of it (sub_00404df0: frmface1 192 x 204 for %face, frmface2 188 x 224 for %face2).
@@ -111,8 +117,8 @@ export class StageRenderer extends StageCore {
     this._split = false;       // this frame is drawn in two parts: the picture below, everything else above
     this._lift = 0;            // rows the band's things are lifted by
     this._edges = new WeakMap(); // a line's picture -> the dark edge it gets over the picture
-    this._bitmaps = new Map(); // url -> Promise<{ img, w, h, arc } | null>
-    this._films = new Map();   // name -> Promise<film | null>
+    // pictures by URL -> Promise<{ img, w, h, arc } | null>, films by _filmKey -> Promise<film | null>
+    this._decoded = new DecodedCache(DECODED_BUDGET);
 
     this._gl = undefined;      // WebGL canvas for the tilted layers, made when first needed
     this._cam = camera(WIN_H);
@@ -131,7 +137,6 @@ export class StageRenderer extends StageCore {
       picTier: (name) => fetch(`/api/imgtier/${encodeURIComponent(name)}`).then((r) => (r.ok ? r.json() : null))
         .then((j) => (j && Number.isInteger(j.tier) ? j.tier : -1)).catch(() => -1),
       get mouse() { return stage._mouse; },
-      get texSize() { return stage.quality.event; },
       get lang() { return stage.lang; },
       font: JP_FONT,
     };
@@ -200,17 +205,19 @@ export class StageRenderer extends StageCore {
     }
   }
 
-  _fetchBitmap(url) {
+  /** A picture as a bitmap: with its AND mask laid over it when it has one (`mask`, a picture's name). */
+  _bitmapKey(url, mask = null) {
+    const lettered = letters(pictureName(url), this.lang);
+    return `${url}${mask ? `#mask=${mask.toLowerCase()}` : ''}${lettered ? `#${this.lang}` : ''}`;
+  }
+
+  _fetchBitmap(url, mask = null) {
     const name = pictureName(url);
     const lang = this.lang;
     const lettered = letters(name, lang);
-    const key = lettered ? `${url}#${lang}` : url;
-    let p = this._bitmaps.get(key);
-    if (p) {
-      this._bitmaps.delete(key); // keep recently used entries at the end
-      this._bitmaps.set(key, p);
-      return p;
-    }
+    const key = this._bitmapKey(url, mask);
+    let p = this._decoded.get(key);
+    if (p) return p;
     p = (async () => {
       try {
         const res = await fetch(url);
@@ -218,45 +225,69 @@ export class StageRenderer extends StageCore {
         const arc = res.headers.get('X-Image-Archive') || '';
         // straight alpha, so that the same picture can be a WebGL texture
         let img = await createImageBitmap(await res.blob(), { premultiplyAlpha: 'none' });
+        if (mask) img = await withMask(img, mask, arc);
         if (lettered) img = await letter(name, img, lang);
         return { img, w: img.width, h: img.height, arc };
       } catch {
         return null;
       }
     })();
-    this._bitmaps.set(key, p);
-    if (this._bitmaps.size > BITMAP_CACHE) this._bitmaps.delete(this._bitmaps.keys().next().value);
-    return p;
+    return this._decoded.set(key, p, bitmapBytes);
   }
 
   /** The loader stage-core asks for pictures. Each call returns its own object: the core sets `scale` on it. */
   async _load(kind, name, extra = {}) {
     const clean = String(name || '').trim();
     if (!clean) return null;
-    if (kind === 'film') return this._loadFilm(clean);
+    if (this.onLoad) this.onLoad(kind, clean, extra); // the page's prefetcher: the scene has got this far
+    return this._get(kind, clean, extra);
+  }
 
-    let url;
-    if (kind === 'face') {
-      // the face set of the FACE_TEXTURE_SIZE setting (sub_0042ff30); as installed, the plain `face` set
-      url = `/api/face/${encodeURIComponent(clean)}?arc=${FACE_SETS[this.quality.faceTexture] || 'face'}`;
-    } else {
-      const q = new URLSearchParams();
-      if (extra.arc) q.set('arc', extra.arc);
-      if (extra.mask) q.set('mask', extra.mask);
-      if (extra.only) q.set('only', '1');
-      else q.set('set', String(this.quality.event)); // the picture set of the EVENT_TEXTURE_SIZE setting
-      const qs = q.toString();
-      url = `/api/img/${encodeURIComponent(clean)}${qs ? `?${qs}` : ''}`;
-    }
-    const b = await this._fetchBitmap(url);
+  async _get(kind, clean, extra = {}) {
+    if (kind === 'film') return this._loadFilm(clean);
+    const b = await this._fetchBitmap(this._pictureUrl(kind, clean, extra), kind === 'face' ? null : extra.mask || null);
     if (!b) return null;
     return { key: clean.toLowerCase(), name: clean, mask: extra.mask || null, w: b.w, h: b.h, arc: b.arc, img: b.img };
   }
 
+  _pictureUrl(kind, clean, extra = {}) {
+    if (kind === 'face') return `/api/face/${encodeURIComponent(clean)}`;
+    const q = new URLSearchParams();
+    if (extra.arc) q.set('arc', extra.arc);
+    if (extra.only) q.set('only', '1');
+    else q.set('set', String(PICTURE_SET));
+    return `/api/img/${encodeURIComponent(clean)}?${q}`;
+  }
+
+  /**
+   * A picture, face or film fetched and decoded ahead of the scene that shows it (prefetch.js), into the
+   * cache the scene reads. One that could not be fetched is not left there: the scene tries again itself.
+   */
+  async prefetch(kind, name, extra = {}) {
+    const clean = String(name || '').trim();
+    if (!clean) return;
+    if (await this._get(kind, clean, extra)) return;
+    if (kind === 'film') this._forget(this._filmKey(clean));
+    else this._forget(this._bitmapKey(this._pictureUrl(kind, clean, extra), kind === 'face' ? null : extra.mask || null));
+  }
+
+  /** A line's picture fetched ahead of its line. */
+  async prefetchLine(url) {
+    if (!(await this._fetchBitmap(url))) this._forget(this._bitmapKey(url));
+  }
+
+  _forget(key) {
+    const p = this._decoded.peek(key);
+    if (p) p.then((v) => { if (!v && this._decoded.peek(key) === p) this._decoded.delete(key); });
+  }
+
+  // apart from the pictures' keys, which are URLs
+  _filmKey(name) { return `film:${PICTURE_SET}:${name.toLowerCase()}`; }
+
   _loadFilm(name) {
-    const set = this.quality.event;
-    const key = `${set}:${name.toLowerCase()}`;
-    let p = this._films.get(key);
+    const set = PICTURE_SET;
+    const key = this._filmKey(name);
+    let p = this._decoded.get(key);
     if (!p) {
       p = (async () => {
         try {
@@ -272,8 +303,7 @@ export class StageRenderer extends StageCore {
           return null;
         }
       })();
-      this._films.set(key, p);
-      if (this._films.size > 12) this._films.delete(this._films.keys().next().value);
+      this._decoded.set(key, p, filmBytes);
     }
     return p.then((f) => (f ? { ...f } : null));
   }
@@ -1203,8 +1233,15 @@ export class StageRenderer extends StageCore {
       if (f.frame && f.frame.img) {
         this._drawQuad(ctx, f.frame.img, 0, 0, f.frame.w, f.frame.h, f.x - at.x * v, f.y - at.y * v, f.frame.w * v, f.frame.h * v);
       }
-      // every face set shows the same 160 x 180 picture, whatever its resolution
-      if (f.pic && f.pic.img) this._drawQuad(ctx, f.pic.img, 0, 0, f.pic.w, f.pic.h, f.x, f.y, 160 * v, 180 * v);
+      // every face set shows the same 160 x 180 picture, whatever its resolution. The 455 x 512 one is
+      // shrunk some 2.8 times: high-quality smoothing averages it down, where the default samples it and
+      // breaks its outlines into dots.
+      if (f.pic && f.pic.img) {
+        const quality = ctx.imageSmoothingQuality;
+        ctx.imageSmoothingQuality = 'high';
+        this._drawQuad(ctx, f.pic.img, 0, 0, f.pic.w, f.pic.h, f.x, f.y, 160 * v, 180 * v);
+        ctx.imageSmoothingQuality = quality;
+      }
     }
   }
 
@@ -1354,8 +1391,6 @@ if (typeof FontFace !== 'undefined' && typeof document !== 'undefined' && docume
   cyrillic.load().then((face) => document.fonts.add(face)).catch(() => {});
 }
 const JP_FONT = '"MS Gothic", "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif';
-// The three face sets of the FACE_TEXTURE_SIZE setting: 160 x 180, 228 x 256, 455 x 512.
-const FACE_SETS = ['face', 'face512', 'face1024'];
 // Rows the line and the faces stand lower by in the wide layout: the line's bottom edge is then 26 rows
 // above the picture's, and a second line under it (the Japanese one) still ends on the picture.
 const LINE_DROP = 30;
@@ -1373,6 +1408,32 @@ const MENU_TEXT = { px: 24, minPx: 17, pad: 10, edge: 16 };
 const SUB_FONT_SMALL = '16px "MS Gothic", "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif';
 
 /** Rows broken between words, as the line pictures break them; text without spaces (Japanese) by the letter. */
+/** A bitmap's pixels as a canvas reads them back: as they are for an opaque one, nothing having been multiplied by alpha. */
+function pixelsOf(img) {
+  const c = typeof OffscreenCanvas === 'function' ? new OffscreenCanvas(img.width, img.height)
+    : Object.assign(document.createElement('canvas'), { width: img.width, height: img.height });
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(img, 0, 0);
+  return ctx.getImageData(0, 0, img.width, img.height).data;
+}
+
+/**
+ * `img` with its AND mask laid over it (and-mask.js). The mask is looked for first in the set the picture came
+ * from (`arc`), as the original does. Every picture that has a mask, and every mask, is opaque, so their
+ * colours are read back as they are. A picture whose mask is not found is shown as it is.
+ */
+async function withMask(img, mask, arc) {
+  const res = await fetch(`/api/img/${encodeURIComponent(mask)}${arc ? `?arc=${encodeURIComponent(arc)}` : ''}`);
+  if (!res.ok) return img;
+  const m = await createImageBitmap(await res.blob(), { premultiplyAlpha: 'none' });
+  const { width, height } = img;
+  const rgba = andMask(pixelsOf(img), width, height, pixelsOf(m), m.width, m.height);
+  img.close();
+  m.close();
+  // straight alpha, as every picture is
+  return createImageBitmap(new ImageData(rgba, width, height), { premultiplyAlpha: 'none' });
+}
+
 function wrapWords(ctx, text, maxWidth) {
   const s = String(text).trim();
   if (!/\s/.test(s)) return wrapText(ctx, s, maxWidth);

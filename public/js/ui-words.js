@@ -10,8 +10,7 @@ const MENU = {
   en: { '戻る': 'Return', '大': 'Large', '中': 'Medium', '小': 'Small', '極小': 'Tiny' },
   ru: {
     Start: 'Начать', Load: 'Загрузить', 'System Settings': 'Настройки', Album: 'Альбом', Exit: 'Выход',
-    Resolution: 'Разрешение', 'Event Texture Size': 'Текстуры сцен', 'Face Texture Size': 'Текстуры лиц',
-    'Face Size': 'Размер лиц', Return: 'Назад',
+    Resolution: 'Разрешение', 'Face Size': 'Размер лиц', Return: 'Назад',
     '戻る': 'Назад', '大': 'Крупные', '中': 'Средние', '小': 'Мелкие', '極小': 'Очень мелкие',
   },
 };
@@ -24,8 +23,7 @@ export function menuLabel(label, lang) {
   const base = m[1];
   const star = m[2] || '';
   const table = MENU[lang] || MENU.en;
-  let out = table[base.trim()] ?? (lang !== 'en' ? MENU.en[base.trim()] : undefined) ?? base;
-  if (lang === 'ru') out = out.replace(/^(\d+x\d+)pixel$/, '$1 пикс.');
+  const out = table[base.trim()] ?? (lang !== 'en' ? MENU.en[base.trim()] : undefined) ?? base;
   return out + star;
 }
 

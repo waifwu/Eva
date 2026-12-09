@@ -32,6 +32,14 @@ export function conv1894(n) {
   return Math.trunc(v * 0.54065 + (v >= 0 ? 0.5 : -0.5));
 }
 
+/**
+ * The sets pictures, films and faces are read from: always the largest, as the settings screen's last
+ * choices (EVENT_TEXTURE_SIZE=3, FACE_TEXTURE_SIZE=3) give them. Pictures the 1894-wide set lacks come from
+ * the 1024-wide one and then the 740-wide one, films the 1894-wide set lacks from the 1024-wide one, as the
+ * original looks for them. The faces are 455 x 512, which the server always gives.
+ */
+export const PICTURE_SET = 2;
+
 /** Scale of a full picture by the picture set it was found in (sub_00432d10). */
 export function archiveScale(arc) {
   if (arc === 'eve1024') return 1;
@@ -217,9 +225,9 @@ export class StageCore {
     this.filmTimer = 12;            // film manager default (0x424ce8)
     this.subtitleSeenH = 0;         // height of the last subtitle bitmap that was loaded (sprite size, +0x180)
 
-    // The settings of the System Settings screen: which picture set, which face set, how big the faces are.
-    // As installed: the 1894-wide pictures, the 160 x 180 faces, faces at their own size.
-    this.quality = { event: 2, faceTexture: 0, faceScale: 2 };
+    // The one picture setting of the System Settings screen the port keeps: how big the faces are, as
+    // installed at their own size. The picture set is PICTURE_SET; the faces are always 455 x 512.
+    this.quality = { faceScale: 2 };
     this.clearColor = [0, 0, 0];    // dd.bg.color: what a frame is cleared to (sub_0040c0e0)
     this.bg03 = new Bg03(() => new Quad());
     this.logo = new MakerLogo(() => new Quad());
@@ -288,7 +296,7 @@ export class StageCore {
   async _pic(name, extra) {
     const clean = String(name || '').trim();
     if (!clean) return null;
-    const pic = await this.loader('img', clean, { set: this.quality.event, ...(extra || {}) });
+    const pic = await this.loader('img', clean, extra || {});
     if (!pic) { this.note('missing-picture', clean); return null; }
     if (pic.scale === undefined) pic.scale = archiveScale(pic.arc);
     return pic;
@@ -445,9 +453,7 @@ export class StageCore {
 
   setQuality(q) {
     if (!q) return;
-    for (const k of ['event', 'faceTexture', 'faceScale']) {
-      if (Number.isFinite(q[k])) this.quality[k] = q[k] | 0;
-    }
+    if (Number.isFinite(q.faceScale)) this.quality.faceScale = q.faceScale | 0;
     this._layoutFaces();
   }
 
@@ -522,7 +528,7 @@ export class StageCore {
    */
   async _facePicture(s, image) {
     const clean = String(image || '').trim();
-    const pic = clean ? await this.loader('face', clean, { set: this.quality.faceTexture }) : null;
+    const pic = clean ? await this.loader('face', clean) : null;
     if (pic) return { clean, pic };
     if (clean) this.note('missing-face', clean);
     const f = this.faces[s];

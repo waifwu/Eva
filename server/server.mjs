@@ -4,8 +4,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  applyAndMask,
-  applyColorKey,
   decodeBp2,
   decodeBp3,
   decodeDfs,
@@ -31,7 +29,31 @@ const LOCAL_GAME_DATA = path.join(PROJECT_ROOT, 'game-data');
 const DEFAULT_SE_DIR = fs.existsSync(path.join(LOCAL_GAME_DATA, 'text.idx'))
   ? LOCAL_GAME_DATA
   : path.join(os.homedir(), 'Downloads', 'Neon Genesis Evangelion Girlfriend of Steel Special Edition');
-const SE_DIR = process.env.GOS_SE_DIR || DEFAULT_SE_DIR;
+export const SE_DIR = process.env.GOS_SE_DIR || DEFAULT_SE_DIR;
+// The game's sound converted by scripts/convert-sound.mjs (voice and music in Opus, the effects in FLAC),
+// played in place of the WAV archives: by default the `sound` folder in the game folder.
+export const SOUND_INDEX = 'index.json';
+export const SOUND_FORMATS = {
+  voice: { codec: 'opus', bitrate: '96k', ext: '.webm', mime: 'audio/webm' },
+  music: { codec: 'opus', bitrate: '160k', ext: '.webm', mime: 'audio/webm' },
+  se: { codec: 'flac', ext: '.flac', mime: 'audio/flac' },
+};
+const soundDirOf = (seDir) => process.env.GOS_SOUND_DIR || path.join(seDir, 'sound');
+
+// The picture sets the port reads from a trimmed copy when there is one (scripts/trim-pictures.mjs): the
+// 1024- and 740-wide sets cut down to what the port still shows from them. index.json is written last.
+export const TRIMMED_SETS = ['eve1024', 'event'];
+export const PICTURE_INDEX = 'index.json';
+const pictureDirOf = (seDir) => process.env.GOS_PICTURE_DIR || path.join(seDir, 'pictures');
+
+// The picture sets as lossless WebP (scripts/convert-pictures.mjs), read in place of their archives: by
+// default the `webp` folder in the game folder, one pack per set and index.json, which is written last.
+// The line pictures (textbmp) are kept as the page is sent them, black made transparent.
+export const WEBP_SETS = [
+  'textbmp', 'bg02', 'frame', 'face1024', 'eve1024', 'eve2048', 'event', 'film1024', 'film2048', 'stafroll',
+];
+export const WEBP_INDEX = 'index.json';
+export const webpDirOf = (seDir) => process.env.GOS_WEBP_DIR || path.join(seDir, 'webp');
 const LINE_BITMAP_H = 44; // height of one line of this game's own text pictures
 // Lines the 1997 Russian patch carries but never translated: their pictures still hold the Japanese text.
 // Russian mode shows the English line for them, as it does for the scenes the patch does not have at all.
@@ -63,26 +85,119 @@ class LruCache {
   }
 }
 
-export function createAssetStore(seDir = SE_DIR, ruDir = RU_DIR) {
+/**
+ * The converted sound in `dir` (scripts/convert-sound.mjs), by archive: stem -> { name, stem, archive, file,
+ * size, mime }. Null when the folder has no complete conversion (its index is written last).
+ */
+function readSoundIndex(dir) {
+  const indexPath = path.join(dir, SOUND_INDEX);
+  if (!fs.existsSync(indexPath)) return null;
+  const index = JSON.parse(fs.readFileSync(indexPath, 'utf-8'));
+  const archives = {};
+  for (const [arc, { entries }] of Object.entries(index.archives || {})) {
+    const fmt = SOUND_FORMATS[arc];
+    if (!fmt || !entries) continue;
+    const map = new Map();
+    for (const [stem, e] of Object.entries(entries)) {
+      map.set(stem, { name: e.name, stem, archive: arc, file: path.join(dir, e.file), size: e.size, mime: fmt.mime });
+    }
+    archives[arc] = map;
+  }
+  return { dir, archives };
+}
+
+/**
+ * The WebP copy in `dir` (scripts/convert-pictures.mjs) by set, each shaped as readLb5Index's: { map, list }
+ * of { name, stem, archive, offset, size }, with the pack the entry is in (`file`), what it is (`kind`:
+ * picture, film or line) and its size; a film's frames are each a WebP of their own ([offset, size]).
+ * `index` is the copy's index.json already read, or null to read it. Null when there is no copy.
+ */
+function readWebpIndex(dir, index = null) {
+  if (!index) {
+    const indexPath = path.join(dir, WEBP_INDEX);
+    if (!fs.existsSync(indexPath)) return null;
+    index = JSON.parse(fs.readFileSync(indexPath, 'utf-8'));
+  }
+  const sets = {};
+  for (const [arc, { pack, entries }] of Object.entries(index.sets || {})) {
+    const file = path.join(dir, pack);
+    const map = new Map();
+    const list = [];
+    for (const e of entries) {
+      const stem = e.name.replace(/\.[^.]+$/, '').toLowerCase();
+      const entry = {
+        name: e.name, stem, archive: arc, file, kind: e.kind, width: e.width, height: e.height,
+        offset: e.offset, size: e.size, xo: e.xo, yo: e.yo, frames: e.frames,
+      };
+      map.set(stem, entry);
+      map.set(e.name.toLowerCase(), entry);
+      list.push(entry);
+    }
+    sets[arc] = { map, list, file };
+  }
+  return { dir, sets };
+}
+
+/**
+ * `pictureDir` is where a trimmed copy of the TRIMMED_SETS may be, or null to read the game's own sets
+ * whatever is there (scripts/trim-pictures.mjs makes the copy from those). The copy is read once its
+ * index.json is written; `unchecked` reads it before that, for trim-pictures' own check of it.
+ *
+ * `webpDir` is where a WebP copy of the WEBP_SETS may be, or null not to read one; a set it holds is read
+ * from it and not from the game's archives. `webpIndex` is that copy's index, for convert-pictures' own
+ * check of it before the index is written.
+ */
+export function createAssetStore(seDir = SE_DIR, ruDir = RU_DIR, soundDir = soundDirOf(seDir), pictureDir = pictureDirOf(seDir), { unchecked = false, webpDir = webpDirOf(seDir), webpIndex = null } = {}) {
   if (!fs.existsSync(path.join(seDir, 'text.idx'))) {
     throw new Error(`2006 SE directory not found or missing text.idx: ${seDir}`);
   }
 
-  const lb5Names = [
-    'text', 'textbmp', 'bg02', 'frame', 'face1024', 'face512', 'face',
+  // The faces are only read from the 455 x 512 set (face1024): the 160 x 180 and 228 x 256 sets (face,
+  // face512) are not needed.
+  // By name, each set as it is read: its lb5 archive's index, or its WebP copy's (readWebpIndex).
+  const setNames = [
+    'text', 'textbmp', 'bg02', 'frame', 'face1024',
     'eve1024', 'eve2048', 'event', 'film1024', 'film2048', 'stafroll',
   ];
-  const lb5 = {};
+  const sets = {};
   const fds = new Map();
+  const webp = webpDir ? readWebpIndex(webpDir, webpIndex) : null;
+  // a trimmed copy is not read for sets the WebP copy holds
+  const pictures = pictureDir && !TRIMMED_SETS.every((b) => webp?.sets[b])
+    && (unchecked || fs.existsSync(path.join(pictureDir, PICTURE_INDEX))) ? { dir: pictureDir } : null;
 
-  for (const base of lb5Names) {
-    lb5[base] = readLb5Index(seDir, base);
-    fds.set(lb5[base].lb5Path, fs.openSync(lb5[base].lb5Path, 'r'));
+  for (const base of setNames) {
+    const converted = webp?.sets[base];
+    if (converted) {
+      if (!fs.existsSync(converted.file)) throw new Error(`${converted.file} is in the index of ${webpDir} but not there`);
+      sets[base] = converted;
+      fds.set(converted.file, fs.openSync(converted.file, 'r'));
+      continue;
+    }
+    const trimmed = pictures && TRIMMED_SETS.includes(base);
+    const dir = trimmed ? pictureDir : seDir;
+    if (!fs.existsSync(path.join(dir, `${base}.idx`)) || !fs.existsSync(path.join(dir, `${base}.lb5`))) {
+      const none = [
+        !trimmed && TRIMMED_SETS.includes(base) && `${pictureDir} has no trimmed copy of them`,
+        webpDir && WEBP_SETS.includes(base) && `${webpDir} has no WebP copy of them`,
+      ].filter(Boolean);
+      throw new Error(`${base}.idx / ${base}.lb5 not found in ${trimmed ? `the trimmed copy ${pictureDir}` : seDir}`
+        + (none.length ? `, and ${none.join(', and ')}` : ''));
+    }
+    sets[base] = readLb5Index(dir, base);
+    fds.set(sets[base].lb5Path, fs.openSync(sets[base].lb5Path, 'r'));
   }
 
+  // a sound archive may be gone once it has been converted
+  const sound = readSoundIndex(soundDir);
   const binNames = ['music', 'se', 'voice'];
   const bins = {};
   for (const base of binNames) {
+    const present = fs.existsSync(path.join(seDir, `${base}.idx`)) && fs.existsSync(path.join(seDir, `${base}.bin`));
+    if (!present && sound?.archives[base]) continue;
+    if (!present) {
+      throw new Error(`${base}.idx / ${base}.bin not found in ${seDir}, and ${soundDir} has no converted copy of them`);
+    }
     bins[base] = readBinIndex(seDir, base);
     fds.set(bins[base].binPath, fs.openSync(bins[base].binPath, 'r'));
   }
@@ -99,7 +214,7 @@ export function createAssetStore(seDir = SE_DIR, ruDir = RU_DIR) {
 
   // Parse all 62 scripts up front (~40ms total)
   const scripts = new Map();
-  for (const entry of lb5.text.list) {
+  for (const entry of sets.text.list) {
     const fd = fds.get(entry.lb5Path);
     const raw = readSlice(fd, entry.offset, entry.size);
     const txt = decryptScript(raw);
@@ -108,6 +223,8 @@ export function createAssetStore(seDir = SE_DIR, ruDir = RU_DIR) {
   }
 
   // Extract album CG list from albumpanel.set across all scripts + testalbum2.txt
+  // a picture or a film of the album: in any set, as the trimmed 740-wide set has only what the others lack
+  const hasPicture = (cg) => ['eve2048', 'eve1024', 'event', 'film2048', 'film1024'].some((arc) => sets[arc].map.has(cg));
   const albumCgs = [];
   const albumSeen = new Set();
   for (const parsed of scripts.values()) {
@@ -115,7 +232,7 @@ export function createAssetStore(seDir = SE_DIR, ruDir = RU_DIR) {
       if (ins.op === 'cmd' && (ins.cmd === 'albumpanel.set' || ins.cmd === 'albumpanel.setJump')) {
         const cg = (ins.args[0] || '').trim().toLowerCase();
         if (cg && !albumSeen.has(cg)) {
-          if (lb5.eve1024.map.has(cg) || lb5.event.map.has(cg) || lb5.eve2048.map.has(cg)) {
+          if (hasPicture(cg)) {
             albumSeen.add(cg);
             albumCgs.push(cg);
           }
@@ -129,7 +246,7 @@ export function createAssetStore(seDir = SE_DIR, ruDir = RU_DIR) {
     for (const ins of parsed.instructions) {
       if (ins.op === 'cmd' && ins.cmd === '%s' && ins.args[0]) {
         const cg = ins.args[0].trim().toLowerCase();
-        if (!albumSeen.has(cg) && (lb5.eve1024.map.has(cg) || lb5.event.map.has(cg))) {
+        if (!albumSeen.has(cg) && hasPicture(cg)) {
           albumSeen.add(cg);
           albumCgs.push(cg);
         }
@@ -140,6 +257,12 @@ export function createAssetStore(seDir = SE_DIR, ruDir = RU_DIR) {
   const pngCache = new LruCache(450);
   const dfsCache = new LruCache(24);
 
+  // what an entry is: a WebP copy's says, an archive's is told by its first bytes
+  const head = (e) => readSlice(fds.get(e.lb5Path), e.offset, 4);
+  const isPicture = (e) => (e.kind ? e.kind === 'picture' : [0x88888888, 0x88888899].includes(head(e).readUInt32LE(0)));
+  const isFilm = (e) => (e.kind ? e.kind === 'film' : ['DFS1', 'DFS0'].includes(head(e).toString('ascii')));
+  const readWebp = (e, [offset, size] = [e.offset, e.size]) => readSlice(fds.get(e.file), offset, size);
+
   /**
    * Where a picture is looked for. `set` is the game's EVENT_TEXTURE_SIZE setting less one (0, 1 or 2): the
    * original tries the 1894-wide set only at 2, the 1024-wide set at 1 and 2, and the 740-wide set always
@@ -149,23 +272,18 @@ export function createAssetStore(seDir = SE_DIR, ruDir = RU_DIR) {
   function findImageEntry(name, preferredArc, set = null, only = false) {
     const key = name.replace(/\.[^.]+$/, '').toLowerCase();
     const bmpName = `${key}.bmp`;
-    const sets = set === 2 ? ['eve2048', 'eve1024', 'event']
+    const bySize = set === 2 ? ['eve2048', 'eve1024', 'event']
       : set === 1 ? ['eve1024', 'event', 'eve2048']
         : set === 0 ? ['event', 'eve1024', 'eve2048']
           : ['eve1024', 'event', 'eve2048'];
-    const rest = [...sets, 'bg02', 'frame', 'stafroll'];
+    const rest = [...bySize, 'bg02', 'frame', 'stafroll'];
     const order = only && preferredArc ? [preferredArc] : preferredArc ? [preferredArc, ...rest] : rest;
     for (const arc of order) {
-      const idx = lb5[arc];
+      const idx = sets[arc];
       if (!idx) continue;
       const hit = idx.map.get(bmpName) || idx.map.get(key);
-      if (hit) {
-        // Skip DFS inside event.lb5 when looking for a static image
-        const fd = fds.get(hit.lb5Path);
-        const hdr = readSlice(fd, hit.offset, 4);
-        const m = hdr.readUInt32LE(0);
-        if (m === 0x88888888 || m === 0x88888899) return hit;
-      }
+      // the 740-wide set holds films too
+      if (hit && isPicture(hit)) return hit;
     }
     return null;
   }
@@ -176,7 +294,7 @@ export function createAssetStore(seDir = SE_DIR, ruDir = RU_DIR) {
    */
   function getImageTier(name) {
     const key = name.replace(/\.[^.]+$/, '').toLowerCase();
-    const has = (arc, ext) => !!(lb5[arc] && lb5[arc].map.get(`${key}.${ext}`));
+    const has = (arc, ext) => !!(sets[arc] && sets[arc].map.get(`${key}.${ext}`));
     if (has('eve2048', 'bmp') || has('film2048', 'zdf')) return 2;
     if (has('eve1024', 'bmp') || has('film1024', 'zdf')) return 1;
     if (has('event', 'bmp') || has('event', 'zdf')) return 0;
@@ -189,61 +307,45 @@ export function createAssetStore(seDir = SE_DIR, ruDir = RU_DIR) {
     return decodeBp3(buf);
   }
 
-  function getImagePng(name, opts = {}) {
-    const arc = opts.arc || '';
-    const keyMode = opts.key || 'none';
-    const maskName = opts.mask || '';
-    const set = [0, 1, 2].includes(opts.set) ? opts.set : null;
-    const cacheKey = `img:${arc}:${set ?? ''}:${opts.only ? 1 : 0}:${name.toLowerCase()}:${keyMode}:${maskName.toLowerCase()}`;
-    const hit = pngCache.get(cacheKey);
-    if (hit) return hit;
-
-    const entry = findImageEntry(name, arc || undefined, set, !!opts.only);
-    if (!entry) return null;
-    const img = decodeEntry(entry);
-    let rgba = img.rgba;
-
-    if (maskName) {
-      const maskEntry = findImageEntry(maskName, entry.archive);
-      if (maskEntry) {
-        const maskImg = decodeEntry(maskEntry);
-        rgba = applyAndMask(img, maskImg);
-      }
-    } else if (!img.hasAlpha && keyMode !== 'none') {
-      rgba = applyColorKey(rgba, keyMode);
+  /** What the page is sent for a picture: its WebP as it is stored, or the archive's picture as PNG. */
+  function sendable(entry) {
+    const { archive } = entry;
+    if (entry.kind) return { data: readWebp(entry), mime: 'image/webp', width: entry.width, height: entry.height, archive };
+    const cacheKey = `${entry.lb5Path}:${entry.offset}`;
+    let hit = pngCache.get(cacheKey);
+    if (!hit) {
+      const img = decodeEntry(entry);
+      hit = { data: encodePng(img.width, img.height, img.rgba, 4), mime: 'image/png', width: img.width, height: img.height, archive };
+      pngCache.set(cacheKey, hit);
     }
-
-    const png = encodePng(img.width, img.height, rgba, 4);
-    const result = { png, width: img.width, height: img.height, archive: entry.archive };
-    pngCache.set(cacheKey, result);
-    return result;
+    return hit;
   }
 
-  /**
-   * `set` names the face set the game's FACE_TEXTURE_SIZE setting selects ('face', 'face512' or 'face1024').
-   * The original then tries that set and the smaller ones (sub_0042ff30); the larger ones come last here so
-   * that a picture is still found. Without `set` the largest set that has the picture is used.
-   */
-  function getFacePng(name, set = '') {
-    const key = name.replace(/\.[^.]+$/, '').toLowerCase();
-    const order = ['face1024', 'face512', 'face'];
-    const first = order.includes(set) ? set : '';
-    const cacheKey = `face:${first}:${key}`;
-    const hit = pngCache.get(cacheKey);
-    if (hit) return hit;
+  /** A picture, as findImageEntry finds it. Its mask, if it has one, is laid over it in the page. */
+  function getImage(name, opts = {}) {
+    const set = [0, 1, 2].includes(opts.set) ? opts.set : null;
+    const entry = findImageEntry(name, opts.arc || undefined, set, !!opts.only);
+    return entry ? sendable(entry) : null;
+  }
 
-    let entry = null;
-    const from = order.indexOf(first);
-    for (const arc of first ? [...order.slice(from), ...order.slice(0, from).reverse()] : order) {
-      entry = lb5[arc]?.map.get(key) || null;
-      if (entry) break;
+  /** A face from the 455 x 512 set, the largest of the three (sub_0042ff30 at FACE_TEXTURE_SIZE=3). */
+  function getFace(name) {
+    const key = name.replace(/\.[^.]+$/, '').toLowerCase();
+    const entry = sets.face1024.map.get(key);
+    return entry ? sendable(entry) : null;
+  }
+
+  /** Where a film is: the sets the picture setting allows, largest first, as the original looks for one. */
+  function findFilmEntry(name, set = 2) {
+    const key = name.replace(/\.[^.]+$/, '').toLowerCase();
+    const zdfName = `${key}.zdf`;
+    // the 1894-wide set only holds a few films
+    for (const arc of set >= 2 ? ['film2048', 'film1024'] : set === 1 ? ['film1024'] : []) {
+      const entry = sets[arc]?.map.get(zdfName) || sets[arc]?.map.get(key) || null;
+      if (entry) return entry;
     }
-    if (!entry) return null;
-    const img = decodeEntry(entry);
-    const png = encodePng(img.width, img.height, img.rgba, 4);
-    const result = { png, width: img.width, height: img.height, archive: entry.archive };
-    pngCache.set(cacheKey, result);
-    return result;
+    const cand = sets.event.map.get(zdfName) || sets.event.map.get(key);
+    return cand && isFilm(cand) ? cand : null;
   }
 
   function getZdf(name, set = 2) {
@@ -252,22 +354,12 @@ export function createAssetStore(seDir = SE_DIR, ruDir = RU_DIR) {
     const cached = dfsCache.get(cacheKey);
     if (cached) return cached;
 
-    const zdfName = `${key}.zdf`;
-    // The sets the picture setting allows, largest first, as the original looks for a film; the 1894-wide
-    // set only holds a few films.
-    let entry = null;
-    for (const arc of set >= 2 ? ['film2048', 'film1024'] : set === 1 ? ['film1024'] : []) {
-      entry = lb5[arc]?.map.get(zdfName) || lb5[arc]?.map.get(key) || null;
-      if (entry) break;
-    }
-    if (!entry) {
-      const cand = lb5.event.map.get(zdfName) || lb5.event.map.get(key);
-      if (cand) {
-        const hdr = readSlice(fds.get(cand.lb5Path), cand.offset, 4).toString('ascii');
-        if (hdr === 'DFS1' || hdr === 'DFS0') entry = cand;
-      }
-    }
+    const entry = findFilmEntry(name, set);
     if (!entry) return null;
+    if (entry.kind) {
+      const { archive, width, height, xo, yo, frames } = entry;
+      return { archive, width, height, numFrames: frames.length, xo, yo, webp: entry };
+    }
 
     const buf = readSlice(fds.get(entry.lb5Path), entry.offset, entry.size);
     const decoded = decodeDfs(buf);
@@ -285,21 +377,24 @@ export function createAssetStore(seDir = SE_DIR, ruDir = RU_DIR) {
     return record;
   }
 
-  function getZdfFramePng(name, idx, set = 2) {
+  /** A film's frame: its WebP as it is stored, or the archive's frame as PNG. */
+  function getZdfFrame(name, idx, set = 2) {
     const zdf = getZdf(name, set);
-    if (!zdf || idx < 0 || idx >= zdf.numFrames) return null;
+    if (!zdf || !Number.isInteger(idx) || idx < 0 || idx >= zdf.numFrames) return null;
+    if (zdf.webp) return { data: readWebp(zdf.webp, zdf.webp.frames[idx]), mime: 'image/webp' };
     if (!zdf.framePngs[idx]) {
       zdf.framePngs[idx] = encodePng(zdf.width, zdf.height, zdf.frames[idx], 4);
     }
-    return zdf.framePngs[idx];
+    return { data: zdf.framePngs[idx], mime: 'image/png' };
   }
 
   /**
-   * Serve subtitle PNG for lang='en' or lang='ru'.
+   * A line's picture for lang='en' or lang='ru', black made transparent: the WebP copy's as it is stored, or
+   * the archive's as PNG.
    * In 'ru' mode: returns authentic 1997 Russian BP2 if present in TEXTBMP.DAT,
    * otherwise falls back to authentic 2006 SE English BP3 (for new 2006 SE scenes!).
    */
-  function getSubtitlePng(lang, id) {
+  function getSubtitle(lang, id) {
     const key = id.replace(/\.[^.]+$/, '').toLowerCase();
     const hasRu = ruTextBmp.map.has(key) && !RU_LEFT_IN_JAPANESE.has(key);
     const effectiveLang = (lang === 'ru' && hasRu) ? 'ru' : 'en';
@@ -315,8 +410,9 @@ export function createAssetStore(seDir = SE_DIR, ruDir = RU_DIR) {
       const buf = readSlice(fds.get(entry.datPath), entry.offset, entry.size);
       decoded = decodeBp2(buf);
     } else {
-      const entry = lb5.textbmp.map.get(key);
+      const entry = sets.textbmp.map.get(key);
       if (!entry) return null;
+      if (entry.kind) return { data: readWebp(entry), mime: 'image/webp', width: entry.width, height: entry.height, source };
       decoded = decodeEntry(entry);
     }
 
@@ -331,8 +427,7 @@ export function createAssetStore(seDir = SE_DIR, ruDir = RU_DIR) {
       rgba = padded;
       height = LINE_BITMAP_H;
     }
-    const png = encodePng(decoded.width, height, rgba, 4);
-    const result = { png, width: decoded.width, height };
+    const result = { data: encodePng(decoded.width, height, rgba, 4), mime: 'image/png', width: decoded.width, height };
     pngCache.set(cacheKey, result);
     return { ...result, source };
   }
@@ -343,7 +438,8 @@ export function createAssetStore(seDir = SE_DIR, ruDir = RU_DIR) {
       ? [preferredArc, 'voice', 'se', 'music']
       : ['voice', 'se', 'music'];
     for (const arc of order) {
-      const hit = bins[arc]?.map.get(key);
+      // the converted copy when there is one: it is what plays once the WAV archives are gone
+      const hit = sound?.archives[arc]?.get(key) || bins[arc]?.map.get(key);
       if (hit) return hit;
     }
     return null;
@@ -351,19 +447,24 @@ export function createAssetStore(seDir = SE_DIR, ruDir = RU_DIR) {
 
   return {
     seDir,
-    lb5,
+    sets,
     bins,
+    sound,
+    pictures,
+    webp,
     fds,
     scripts,
     ruTextBmp,
     translations,
     albumCgs,
-    getImagePng,
+    findImageEntry,
+    findFilmEntry,
+    getImage,
     getImageTier,
-    getFacePng,
+    getFace,
     getZdf,
-    getZdfFramePng,
-    getSubtitlePng,
+    getZdfFrame,
+    getSubtitle,
     findAudio,
   };
 }
@@ -546,7 +647,7 @@ export function startServer(port = PORT) {
       if (p === '/api/info') {
         return sendJson(res, {
           scriptsCount: store.scripts.size,
-          enSubtitlesCount: store.lb5.textbmp.list.length,
+          enSubtitlesCount: store.sets.textbmp.list.length,
           ruSubtitlesCount: ruIdList.length,
           albumCount: store.albumCgs.length,
           hasOpeningMovie: fs.existsSync(path.join(PUBLIC_DIR, 'movie', 'opening.mp4')),
@@ -590,44 +691,42 @@ export function startServer(port = PORT) {
       if (p.startsWith('/api/img/')) {
         const name = p.slice('/api/img/'.length);
         const arc = url.searchParams.get('arc') || '';
-        const key = url.searchParams.get('key') || 'none';
-        const mask = url.searchParams.get('mask') || '';
         const set = url.searchParams.has('set') ? Number.parseInt(url.searchParams.get('set'), 10) : null;
-        const img = store.getImagePng(name, { arc, key, mask, set, only: url.searchParams.get('only') === '1' });
+        const img = store.getImage(name, { arc, set, only: url.searchParams.get('only') === '1' });
         if (!img) {
           res.writeHead(404);
           res.end(`Image not found: ${name}`);
           return;
         }
         res.writeHead(200, {
-          'Content-Type': 'image/png',
-          'Content-Length': img.png.length,
+          'Content-Type': img.mime,
+          'Content-Length': img.data.length,
           'X-Image-Archive': img.archive,
           'X-Image-Width': String(img.width),
           'X-Image-Height': String(img.height),
           'Cache-Control': 'public, max-age=86400',
         });
-        res.end(img.png);
+        res.end(img.data);
         return;
       }
 
       if (p.startsWith('/api/face/')) {
         const name = p.slice('/api/face/'.length);
-        const img = store.getFacePng(name, url.searchParams.get('arc') || '');
+        const img = store.getFace(name);
         if (!img) {
           res.writeHead(404);
           res.end(`Face not found: ${name}`);
           return;
         }
         res.writeHead(200, {
-          'Content-Type': 'image/png',
-          'Content-Length': img.png.length,
+          'Content-Type': img.mime,
+          'Content-Length': img.data.length,
           'X-Image-Archive': img.archive,
           'X-Image-Width': String(img.width),
           'X-Image-Height': String(img.height),
           'Cache-Control': 'public, max-age=86400',
         });
-        res.end(img.png);
+        res.end(img.data);
         return;
       }
 
@@ -651,18 +750,18 @@ export function startServer(port = PORT) {
         }
         if (rest[1] === 'frame' && rest[2] !== undefined) {
           const idx = Number.parseInt(rest[2], 10);
-          const png = store.getZdfFramePng(name, idx, set);
-          if (!png) {
+          const frame = store.getZdfFrame(name, idx, set);
+          if (!frame) {
             res.writeHead(404);
             res.end(`ZDF frame not found: ${name}/${idx}`);
             return;
           }
           res.writeHead(200, {
-            'Content-Type': 'image/png',
-            'Content-Length': png.length,
+            'Content-Type': frame.mime,
+            'Content-Length': frame.data.length,
             'Cache-Control': 'public, max-age=86400',
           });
-          res.end(png);
+          res.end(frame.data);
           return;
         }
       }
@@ -670,21 +769,21 @@ export function startServer(port = PORT) {
       if (p.startsWith('/api/sub/')) {
         const [, , , lang, ...idParts] = p.split('/');
         const id = idParts.join('/');
-        const sub = store.getSubtitlePng(lang, id);
+        const sub = store.getSubtitle(lang, id);
         if (!sub) {
           res.writeHead(404);
           res.end(`Subtitle not found: ${lang}/${id}`);
           return;
         }
         res.writeHead(200, {
-          'Content-Type': 'image/png',
-          'Content-Length': sub.png.length,
+          'Content-Type': sub.mime,
+          'Content-Length': sub.data.length,
           'X-Sub-Source': sub.source,
           'X-Image-Width': String(sub.width),
           'X-Image-Height': String(sub.height),
           'Cache-Control': 'public, max-age=86400',
         });
-        res.end(sub.png);
+        res.end(sub.data);
         return;
       }
 
@@ -696,6 +795,14 @@ export function startServer(port = PORT) {
           res.writeHead(404);
           res.end(`Audio not found: ${name}`);
           return;
+        }
+        if (entry.file) {
+          const fd = fs.openSync(entry.file, 'r');
+          try {
+            return sendBinarySlice(req, res, fd, 0, entry.size, entry.mime);
+          } finally {
+            fs.closeSync(fd);
+          }
         }
         const fd = store.fds.get(entry.binPath);
         return sendBinarySlice(req, res, fd, entry.offset, entry.size, 'audio/wav');
@@ -720,7 +827,10 @@ export function startServer(port = PORT) {
   server.listen(port, '127.0.0.1', () => {
     console.log(`[gos-se-web] Listening at http://127.0.0.1:${port}`);
     console.log(`[gos-se-web] 2006 SE assets: ${store.seDir}`);
-    console.log(`[gos-se-web] Loaded ${store.scripts.size} scripts, ${store.lb5.textbmp.list.length} EN bitmaps, ${ruIdList.length} 1997 RU bitmaps, ${store.albumCgs.length} CGs.`);
+    console.log(`[gos-se-web] Loaded ${store.scripts.size} scripts, ${store.sets.textbmp.list.length} EN bitmaps, ${ruIdList.length} 1997 RU bitmaps, ${store.albumCgs.length} CGs.`);
+    if (store.sound) console.log(`[gos-se-web] Sound: the converted copy in ${store.sound.dir}.`);
+    if (store.webp) console.log(`[gos-se-web] Pictures: the lossless WebP copy in ${store.webp.dir}.`);
+    if (store.pictures) console.log(`[gos-se-web] Pictures: the trimmed copy in ${store.pictures.dir}.`);
   });
   return server;
 }

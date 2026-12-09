@@ -582,7 +582,7 @@ export class FrontPage {
   }
 
   _logoSrc(name, lang) {
-    const url = `/api/img/${name}`;
+    const url = `/api/img/${name}?arc=bg02`;
     if (lang === 'ja') return Promise.resolve(url);
     const key = `${name}#${lang}`;
     if (!this._logoUrls.has(key)) {

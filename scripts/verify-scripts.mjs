@@ -3,57 +3,79 @@ import { createAssetStore } from '../server/server.mjs';
 import { normalizeLabel } from '../server/script-parser.mjs';
 import { buildChoices, FLOW_CHOICES } from '../public/js/flow.js';
 import { wayOn } from '../public/js/hint.js';
-import { findLabel } from '../public/js/vm.js';
+import { findLabel, ScriptVM } from '../public/js/vm.js';
+import { lookAhead } from '../public/js/lookahead.js';
+import { DecodedCache } from '../public/js/decoded-cache.js';
+import { andMask } from '../public/js/and-mask.js';
 
 const store = createAssetStore();
 
 console.log(`Loaded ${store.scripts.size} scripts.`);
 assert.equal(store.scripts.size, 62, 'Expected 62 decrypted 2006 SE scripts');
 
-// 1. Verify decoders produce valid PNGs across every single archive format!
+// 1. Every kind of picture is sent: from the WebP copy as it is stored (scripts/convert-pictures.mjs), or
+// decoded from the game's archives as PNG.
+console.log(`Pictures: ${store.webp ? `the WebP copy in ${store.webp.dir}` : 'the archives'}.`);
 const pngSig = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+/** The width and height a PNG or a lossless WebP says it has; it fails on anything else. */
+function sizeOf(buf) {
+  if (buf.subarray(0, 8).equals(pngSig)) return [buf.readUInt32BE(16), buf.readUInt32BE(20)];
+  assert.equal(buf.toString('latin1', 0, 4) + buf.toString('latin1', 8, 16), 'RIFFWEBPVP8L', 'neither a PNG nor a lossless WebP');
+  const bits = buf.readUInt32LE(21); // after the VP8L signature byte: 14 bits width - 1, 14 bits height - 1
+  return [(bits & 0x3fff) + 1, ((bits >>> 14) & 0x3fff) + 1];
+}
+const sent = (img, what) => {
+  assert(img, `${what} missing`);
+  assert.deepEqual(sizeOf(img.data), [img.width, img.height], `${what} is not the size it is said to be`);
+};
 
-// BP3 24-bit (eve1024)
-const c001 = store.getImagePng('c001');
-assert(c001 && c001.png.subarray(0, 8).equals(pngSig), 'c001 PNG invalid');
-assert.equal(c001.width, 1024);
-assert.equal(c001.height, 554);
+// BP3 24-bit, from the 1894-wide set the port shows pictures from (eve2048)
+const c001 = store.getImage('c001', { set: 2 });
+sent(c001, 'c001');
+assert.equal(c001.archive, 'eve2048');
+assert.deepEqual([c001.width, c001.height], [1894, 1024]);
 
 // BP3 32-bit RGBA (bg02 + frame)
-const titleLogo = store.getImagePng('BG02tl02', { arc: 'bg02' });
-assert(titleLogo && titleLogo.png.subarray(0, 8).equals(pngSig), 'BG02tl02 PNG invalid');
-const album17 = store.getImagePng('album17', { arc: 'frame' });
-assert(album17 && album17.png.subarray(0, 8).equals(pngSig), 'album17 (bfOffBits=58 edge case) PNG invalid');
+sent(store.getImage('BG02tl02', { arc: 'bg02' }), 'BG02tl02');
+sent(store.getImage('album17', { arc: 'frame' }), 'album17 (bfOffBits=58 edge case)');
 
-// BP3 AND-mask composite (C003B1 + C003B1M)
-const masked = store.getImagePng('C003B1', { mask: 'C003B1M' });
-assert(masked && masked.png.subarray(0, 8).equals(pngSig), 'Masked C003B1 PNG invalid');
+// AND masks are laid over pictures in the page (public/js/and-mask.js): the mask's darkness is the
+// picture's alpha, a mask of another size stretched over it. Its mask is looked for next to the picture.
+{
+  const pic = [10, 20, 30, 255, 40, 50, 60, 255, 70, 80, 90, 255, 100, 110, 120, 255]; // 2 x 2
+  const mask = [0, 0, 0, 255, 255, 255, 255, 255]; // 2 x 1: black, white
+  assert.deepEqual([...andMask(pic, 2, 2, mask, 2, 1)], [10, 20, 30, 255, 40, 50, 60, 0, 70, 80, 90, 255, 100, 110, 120, 0]);
+  const c003 = store.getImage('C003B1');
+  sent(c003, 'C003B1');
+  assert(store.findImageEntry('C003B1M', c003.archive), 'C003B1M (the mask of C003B1) missing');
+}
 
 // Face1024
-const face = store.getFacePng('asuka6a');
-assert(face && face.width === 455 && face.height === 512, 'asuka6a face invalid');
+const face = store.getFace('asuka6a');
+sent(face, 'asuka6a face');
+assert.deepEqual([face.width, face.height], [455, 512]);
 
 // DFS1 (film1024) & DFS0 (event/C210)
 const zdf1 = store.getZdf('c195');
 assert(zdf1 && zdf1.numFrames > 1, 'c195 DFS1 invalid');
-const zdf1f = store.getZdfFramePng('c195', zdf1.numFrames - 1);
-assert(zdf1f && zdf1f.subarray(0, 8).equals(pngSig), 'c195 last frame PNG invalid');
+assert.deepEqual(sizeOf(store.getZdfFrame('c195', zdf1.numFrames - 1).data), [zdf1.width, zdf1.height], 'c195 last frame');
 
 const zdf0 = store.getZdf('C210');
 assert(zdf0 && zdf0.numFrames > 1, 'C210 DFS0 invalid');
-const zdf0f = store.getZdfFramePng('C210', 1);
-assert(zdf0f && zdf0f.subarray(0, 8).equals(pngSig), 'C210 frame 1 PNG invalid');
+assert.deepEqual(sizeOf(store.getZdfFrame('C210', 1).data), [zdf0.width, zdf0.height], 'C210 frame 1');
 
 // Subtitles: EN (2006 SE), RU shared (1997 BP2), RU new 2006 SE scene (MUST fall back to EN!)
-const subEn = store.getSubtitlePng('en', 'g01001');
-assert(subEn && subEn.source === 'en' && subEn.png.subarray(0, 8).equals(pngSig));
+const subEn = store.getSubtitle('en', 'g01001');
+assert(subEn && subEn.source === 'en');
+sent(subEn, 'EN line g01001');
 
-const subRuShared = store.getSubtitlePng('ru', 'g01001');
-assert(subRuShared && subRuShared.source === 'ru' && subRuShared.png.subarray(0, 8).equals(pngSig));
+const subRuShared = store.getSubtitle('ru', 'g01001');
+assert(subRuShared && subRuShared.source === 'ru');
+sent(subRuShared, 'RU line g01001');
 
-const subRuNewSe = store.getSubtitlePng('ru', 'ja0100');
-assert(subRuNewSe && subRuNewSe.source === 'en-fallback' && subRuNewSe.png.subarray(0, 8).equals(pngSig),
-  'New 2006 SE scene line ja0100 must fall back to EN bitmap!');
+const subRuNewSe = store.getSubtitle('ru', 'ja0100');
+assert(subRuNewSe && subRuNewSe.source === 'en-fallback', 'New 2006 SE scene line ja0100 must fall back to EN bitmap!');
+sent(subRuNewSe, 'line ja0100');
 
 // 2. Verify every non-test script's goto/call/cmnd targets and dialogue/asset references resolve!
 const saveload = store.scripts.get('saveload');
@@ -79,7 +101,7 @@ for (const [stem, sc] of store.scripts.entries()) {
   for (const ins of sc.instructions) {
     if (ins.op === 'dialogue') {
       totalDialogue++;
-      assert(store.lb5.textbmp.map.has(ins.id), `Missing EN textbmp for ${stem}:${ins.lineNo} $${ins.id}`);
+      assert(store.sets.textbmp.map.has(ins.id), `Missing EN textbmp for ${stem}:${ins.lineNo} $${ins.id}`);
       if (store.ruTextBmp.map.has(ins.id)) ruMatched++;
       else seFallback++;
     } else if (ins.op === 'goto' || ins.op === 'call' || ins.op === 'OnKeyJump') {
@@ -92,17 +114,17 @@ for (const [stem, sc] of store.scripts.entries()) {
       assert(store.scripts.has(targetStem), `Missing load script ${targetStem} from ${stem}:${ins.lineNo}`);
     } else if (ins.op === 'cmd') {
       if ((ins.cmd === '%s' || ins.cmd === '%event' || ins.cmd === '%selCreate' || ins.cmd === '%selSpeed.Create') && ins.args[0]) {
-        if (!store.getImagePng(ins.args[0])) {
+        if (!store.getImage(ins.args[0])) {
           console.error(`Missing ${ins.cmd} image ${ins.args[0]} in ${stem}:${ins.lineNo}`);
           missingAssets++;
         }
       } else if ((ins.cmd === '%face' || ins.cmd === '%face2') && ins.args[2]) {
-        if (!store.getFacePng(ins.args[2])) {
+        if (!store.getFace(ins.args[2])) {
           console.error(`Missing %face ${ins.args[2]} in ${stem}:${ins.lineNo}`);
           missingAssets++;
         }
       } else if (ins.cmd === '%faceX' && ins.args[1]) {
-        if (!store.getFacePng(ins.args[1])) {
+        if (!store.getFace(ins.args[1])) {
           console.error(`Missing %faceX ${ins.args[1]} in ${stem}:${ins.lineNo}`);
           missingAssets++;
         }
@@ -169,5 +191,62 @@ assert.equal(missingAssets, 0, 'Found unresolved assets!');
     }
   }
   console.log(`Hint: a way on from ${starts} places, the longest ${longest} picks.`);
+}
+// The prefetcher's lookahead (public/js/lookahead.js) names what the scripts load: from the start of every
+// script, each picture, mask, face, film, sound and line it names is in the game's files, and the first
+// scene's come in the order the scene asks for them.
+{
+  const vm = new ScriptVM({ stage: {}, audio: {}, callbacks: {}, loadScript: async (stem) => store.scripts.get(stem) || null });
+  let named = 0;
+  for (const stem of store.scripts.keys()) {
+    if (/^test|^debug$|^saveload$/.test(stem)) continue;
+    Object.assign(vm, { script: await vm.fetchScript(stem), pc: 0, callStack: [], vars: {}, arrays: {} });
+    const needs = await lookAhead(vm);
+    if (stem === 'ava011') {
+      assert.deepEqual(needs.slice(0, 6).map((n) => `${n.kind} ${n.name}`), ['img C004', 'img C005', 'img C006', 'img c001', 'sound 001', 'img c002']);
+    }
+    for (const n of needs) {
+      const what = `${stem}: the lookahead names ${n.kind} ${n.name}`;
+      if (n.kind === 'img') {
+        assert(store.getImage(n.name, n.extra.only ? { arc: n.extra.arc, only: true } : { arc: n.extra.arc || '', set: 2 }), `${what}, which is missing`);
+        if (n.extra.mask) assert(store.getImage(n.extra.mask, {}), `${what} with a mask that is missing`);
+      } else if (n.kind === 'face') assert(store.getFace(n.name), `${what}, which is missing`);
+      else if (n.kind === 'film') assert(store.getZdf(n.name), `${what}, which is missing`);
+      else if (n.kind === 'sound') assert(store.findAudio(n.name.toLowerCase(), n.arc || undefined), `${what}, which is missing`);
+      else if (n.kind === 'line') assert(store.getSubtitle('en', n.name), `${what}, which is missing`);
+      named++;
+    }
+  }
+  console.log(`Lookahead: ${named} pictures, faces, films, sounds and lines named from the scripts' starts, all found.`);
+}
+// The stage keeps decoded pictures and films under one budget of bytes (public/js/decoded-cache.js): each is
+// counted once it has loaded, the least recently used go first, and one still loading is not let go of.
+{
+  const settle = () => new Promise((r) => setTimeout(r));
+  const size = (v) => v.n;
+  const c = new DecodedCache(100);
+  for (const k of ['a', 'b', 'c']) c.set(k, Promise.resolve({ n: 40 }), size);
+  await settle();
+  assert.deepEqual([c.peek('a'), c.bytes, c.size], [undefined, 80, 2], 'over the budget, the oldest goes');
+  c.get('b');
+  c.set('d', Promise.resolve({ n: 40 }), size);
+  await settle();
+  assert(!c.peek('c') && c.peek('b') && c.peek('d'), 'a picture used again is kept before one that was not');
+  let finish;
+  c.set('loading', new Promise((r) => { finish = r; }), size);
+  c.set('none', Promise.resolve(null), size);
+  c.set('huge', Promise.resolve({ n: 500 }), size);
+  await settle();
+  assert.deepEqual([c.bytes, !!c.peek('huge'), !!c.peek('loading'), !!c.peek('none')], [500, true, true, true],
+    'one entry over the whole budget is kept; one still loading and one that found nothing are not counted');
+  finish({ n: 30 });
+  await settle();
+  assert.deepEqual([c.bytes, !!c.peek('huge'), !!c.peek('loading')], [30, false, true], 'once it has loaded, the budget holds again');
+  c.set('loading', Promise.resolve({ n: 10 }), size);
+  await settle();
+  assert.equal(c.bytes, 10, 'an entry set again is counted once');
+  c.delete('loading');
+  assert.deepEqual([c.bytes, c.size], [0, 1], 'letting go gives its bytes back');
+  console.log('Decoded pictures and films: kept under a budget of bytes, least recently used first.');
 }
 console.log('ALL VERIFICATION CHECKS PASSED!');

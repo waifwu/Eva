@@ -12,6 +12,7 @@ import { panelWords, chapterTag, SAVE_PLACES_RU } from './ui-words.js';
 import { StageRenderer } from './stage.js';
 import { LINE_BITMAP_H } from './stage-core.js';
 import { ScriptVM } from './vm.js';
+import { Prefetcher } from './prefetch.js';
 import { ALBUM_NAMES, SAVE_PLACES, SAVE_PLACES_EN } from './panel-data.js';
 import { albumIndex } from './panel-album.js';
 import { buildChoices, routeOf, planOf } from './flow.js';
@@ -33,7 +34,7 @@ const FRONT_SCRIPTS = new Set(['start', 'starmenu', 'system01', 'testalbum2']);
 // A picture that brings another one with it into the album (sub_00406150).
 const ALBUM_PAIRS = { c041c1: 'c041c3', cf006: 'cf006w', cf002: 'cf002c3' };
 // How many choices each list of the System Settings screen has.
-const QUALITY_CHOICES = { event: 3, faceTexture: 3, faceScale: 4 };
+const QUALITY_CHOICES = { faceScale: 4 };
 
 const state = {
   lang: 'en', // 'en' | 'ru' | 'ja'
@@ -42,7 +43,7 @@ const state = {
   wide: true,            // the port's wide layout: the picture enlarged, the line on it
   font: 'original',      // the Font setting (fonts.js): the game's own lettering, or a face to letter the story in
   volumes: { voice: 1, bgm: 1, se: 1 }, // the original plays every channel at full level
-  quality: { event: 2, faceTexture: 0, faceScale: 2 },
+  quality: { faceScale: 2 }, // the Face Size setting; the picture and face sets are fixed (stage-core.js)
   info: null,
   translations: null,
   seen: new Set(),       // album entries the player has seen
@@ -453,6 +454,7 @@ function lineText(dlg) {
 function applyFont() {
   stage.setFont(state.font);
   renderCurrentDialogue();
+  if (state.started) prefetch.ahead();
   needLinesText().then(() => { renderCurrentDialogue(); stage.pause.refresh(); });
 }
 
@@ -475,6 +477,13 @@ function renderCurrentDialogue() {
   const text = state.font !== 'original' ? lineText(dlg) : '';
   if (text) stage.showSubtitleText(text, secondary);
   else stage.showSubtitleBitmap(subtitleUrl(dlg.id), secondary);
+}
+
+/** The picture a line is shown as, as renderCurrentDialogue picks it; null when the line is shown as text. */
+function linePictureUrl(dlg) {
+  if (state.lang === 'ja') return null;
+  if (state.font !== 'original' && lineText(dlg)) return null;
+  return subtitleUrl(dlg.id);
 }
 
 // ---- Choice window & Adventure Command UI ----
@@ -574,6 +583,7 @@ const vm = new ScriptVM({
       state.backlog.push({ ...dlg, ts: Date.now() });
       if (state.backlog.length > 200) state.backlog.shift();
       renderCurrentDialogue();
+      prefetch.ahead();
     },
     onClearDialogue() {
       state.currentDialogue = null;
@@ -612,6 +622,7 @@ const vm = new ScriptVM({
       // a game loaded from a save brings the picks it was saved with
       if (notePicksFrom(vm.vars)) persistFlow();
       stage.pause.refresh();
+      prefetch.ahead();
     },
     // Start on the title menu (the port's own): New Game or Continue, which loads the quick save. With no
     // quick save there is nothing to ask and the game starts. Resolves to 0, 1, or -1 for a right click.
@@ -660,6 +671,10 @@ const vm = new ScriptVM({
   },
 });
 
+// What the coming lines show and play is fetched while the player reads (prefetch.js)
+const prefetch = new Prefetcher({ vm, stage, lineUrl: linePictureUrl });
+stage.onLoad = (kind, name, extra) => prefetch.took(kind, name, extra);
+
 // ---- Starting, ending, and the port's jumps ----
 /** The program's start: start.txt, from the maker logos on. */
 async function bootGame() {
@@ -674,6 +689,7 @@ async function bootGame() {
 function teardown() {
   if (endMovie) endMovie();
   vm.stop();
+  prefetch.clear();
   dismissChoices();
   closeCmndMenu();
   state.currentDialogue = null;
@@ -688,6 +704,7 @@ function quitGame() {
   stage.pause.abort();
   pauseHeld = false;
   vm.stop();
+  prefetch.clear();
   audio.stopAll();
   stage.resetAll();
   state.currentDialogue = null;
@@ -1153,6 +1170,7 @@ function applyLanguage(newLang) {
   });
   stage.pause.refresh();
   renderCurrentDialogue();
+  if (state.started) prefetch.ahead(); // the lines ahead are other pictures now
   if (state.pendingChoices && stage.menuActive) stage.setMenuLabels(choiceLabels(state.pendingChoices));
   if (front) front.setLanguage(newLang);
 }

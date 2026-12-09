@@ -6,6 +6,9 @@
   "scripts": {
     "start": "node server/server.mjs",
     "dev": "node server/server.mjs",
-    "verify": "node scripts/verify-scripts.mjs"
+    "verify": "node scripts/verify-scripts.mjs",
+    "convert-sound": "node scripts/convert-sound.mjs",
+    "trim-pictures": "node scripts/trim-pictures.mjs",
+    "convert-pictures": "node scripts/convert-pictures.mjs"
   }
 }
