@@ -14,6 +14,8 @@
  *   savpnl2          the SAVE PANEL plate, the IRON MAIDEN plate beside it and RETURN
  *   savpnl3           DATE OF THE REAL WORLD on the slot bars
  *   album1            the ALBUM PANEL plate and its IRON MAIDEN plate
+ *   cmnd1             the exploration menu: look, move, talk and think under the buttons' Japanese, and
+ *                     SYSTEM, DISK, MEMORY and RESET on its SYSTEM panel
  *
  * The save slot's place name is drawn by the save panel itself (placeName below), since an English name
  * is wider than the Japanese strip it replaces.
@@ -106,8 +108,32 @@ const LEVERS = [
 ];
 const CAP = { x0: 20, x1: 74, face0: 19, face1: 66, reach: 22, minPixels: 12, shade: 0.15 };
 
+// cmnd1, the exploration menu (stage.js CMND): rows look, move, talk and think of 272 x 128 cells, idle,
+// pointed at and pressed, and then the SYSTEM panel three times down column 816. Under a button's Japanese
+// its word stands in rows 75..91 of the cell, six lower when pressed; the rows just above and below it are
+// plain plate. A lit plate glows in the middle, so the word is lifted along columns, and the new word
+// darkens the plate by as much as the old one did. It is the hint's word for the verb (main.js), in a
+// typewriter face like the original's, a pixel higher to leave room for the descenders of р, у and д.
+const MONO = '"Courier New", Courier, "Liberation Mono", "Nimbus Mono PS", monospace';
+const SANS = 'Arial, Helvetica, "Liberation Sans", sans-serif';
+const CMND_CELL = { w: 272, h: 128, rows: 4, looks: 3, pressed: 2, pressedDy: 6 };
+const CMND_WORD = { x0: 64, x1: 206, y0: 70, y1: 96, cx: 133, base: 90, font: `700 23px ${MONO}`, maxW: 128, thin: 1.5 };
+// The SYSTEM panel's labels, each lifted along its rows inside a box clear of the frames round SYSTEM and
+// RESET and of the lamps under DISK and MEMORY, and lettered in its own ink, centred on cx, on `base`. The
+// original's letters are thinner than a browser's: the edges of the new ones are taken down (coverage to the
+// power LABEL_THIN, or CMND_WORD.thin on the buttons), which keeps their cores, and the ink is as light as
+// the original's letters are on average.
+const LABEL_THIN = 1.6;
+const SYSTEM_PANEL = { x: 816, h: 144, n: 3 };
+const SYSTEM_LABELS = [
+  { key: 'system', x0: 11, x1: 77, y0: 24, y1: 39, cx: 44, base: 37, px: 15, maxW: 60, ink: [116, 115, 102] },
+  { key: 'disk', x0: 90, x1: 131, y0: 16, y1: 28, cx: 110, base: 26, px: 11, maxW: 38, ink: [80, 79, 70] },
+  { key: 'memory', x0: 82, x1: 136, y0: 44, y1: 56, cx: 109, base: 54, px: 11, maxW: 50, ink: [80, 79, 70] },
+  { key: 'reset', x0: 86, x1: 134, y0: 75, y1: 90, cx: 110, base: 88, px: 15, maxW: 46, ink: [229, 10, 10] },
+];
+
 const NAMES = new Set([...Object.keys(LINES), 'savpnl1', 'savpnl3']);
-const NAMES_RU = new Set(['savpnl2', 'album1']);
+const NAMES_RU = new Set(['savpnl2', 'album1', 'cmnd1']);
 
 /** The picture name a picture URL asks for, lower case, or ''. */
 export function pictureName(url) {
@@ -148,6 +174,11 @@ export async function letter(name, img, lang = 'en') {
       plate(c, PLATES[name], words[PLATES[name].key]);
       edition(c, EDITION[name], words.edition);
       if (name === 'savpnl2') lampName(c, RETURN_LABEL.o, RETURN_LABEL.metal, words.ret);
+    } else if (ru && name === 'cmnd1' && img.width === 1024 && img.height === 512) {
+      c = makeCanvas(img.width, img.height);
+      c.getContext('2d', { willReadFrequently: true }).drawImage(img, 0, 0);
+      relabelCommands(c, words.verbs);
+      relabelSystem(c, words.system);
     }
     if (!c) return img;
     return await createImageBitmap(c, { premultiplyAlpha: 'none' });
@@ -279,8 +310,11 @@ function redate(img) {
   return c;
 }
 
-/** Coverage (0..1) of `text` centred on (cx, cy) in a w x h box, narrowed to `maxW` if it is wider. */
-function textMask(text, font, w, h, cx, cy, maxW = Infinity) {
+/**
+ * Coverage (0..1) of `text` centred on (cx, cy) in a w x h box, narrowed to `maxW` if it is wider; with
+ * `onBase`, centred on cx and standing on row cy.
+ */
+function textMask(text, font, w, h, cx, cy, maxW = Infinity, onBase = false) {
   const c = makeCanvas(w, h);
   const g = c.getContext('2d', { willReadFrequently: true });
   g.font = font;
@@ -290,7 +324,7 @@ function textMask(text, font, w, h, cx, cy, maxW = Infinity) {
   const k = Math.min(1, maxW / Math.max(1, g.measureText(text).width));
   g.translate(cx, 0);
   g.scale(k, 1);
-  g.fillText(text, 0, cy + capHeight(g) / 2);
+  g.fillText(text, 0, onBase ? cy : cy + capHeight(g) / 2);
   const d = g.getImageData(0, 0, w, h).data;
   const out = new Float32Array(w * h);
   for (let i = 0; i < w * h; i++) out[i] = d[i * 4 + 3] / 255;
@@ -532,6 +566,126 @@ function leverCell(g, cx, cy, w, h, text) {
     }
   }
   g.putImageData(d, cx, cy);
+}
+
+// ---------------------------------------------------------------- the exploration menu
+
+const lumAt = (p, i) => 0.299 * p[i] + 0.587 * p[i + 1] + 0.114 * p[i + 2];
+
+/** A test for a letter's pixel: well darker than the lightest within `reach` of it on its row. */
+function darker(k, reach) {
+  return (p, x, y, w) => {
+    let top = 0;
+    for (let xx = Math.max(0, x - reach); xx <= Math.min(w - 1, x + reach); xx++) top = Math.max(top, lumAt(p, (y * w + xx) * 4));
+    return lumAt(p, (y * w + x) * 4) < k * top;
+  };
+}
+
+/**
+ * The pixels of the box `d` (ImageData) that `isInk` marks, and the pixels round each, are filled in along
+ * rows, or along columns with `down`: each run of them from the plain pixels at its two ends, or from the
+ * one it has where it meets the box's edge. A run with no plain pixel on its line (the top row of letters
+ * set close together) is filled the other way. Returns the marks.
+ */
+function lift(d, isInk, down) {
+  const { width: w, height: h, data: p } = d;
+  const ink = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (isInk(p, x, y, w)) ink[y * w + x] = 1;
+  const fill = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (!ink[y * w + x]) continue;
+      for (let yy = Math.max(0, y - 1); yy <= Math.min(h - 1, y + 1); yy++) {
+        for (let xx = Math.max(0, x - 1); xx <= Math.min(w - 1, x + 1); xx++) fill[yy * w + xx] = 1;
+      }
+    }
+  }
+  fillRuns(p, fill, w, h, down);
+  fillRuns(p, fill, w, h, !down);
+  return ink;
+}
+
+/** lift's filling along rows, or along columns with `down`; a pixel filled in is plain from then on. */
+function fillRuns(p, fill, w, h, down) {
+  const lines = down ? w : h;
+  const len = down ? h : w;
+  const at = down ? (l, i) => i * w + l : (l, i) => l * w + i;
+  for (let l = 0; l < lines; l++) {
+    for (let i = 0; i < len;) {
+      if (!fill[at(l, i)]) { i++; continue; }
+      let j = i;
+      while (j < len && fill[at(l, j)]) j++;
+      const a = i > 0 ? at(l, i - 1) * 4 : -1;
+      const b = j < len ? at(l, j) * 4 : -1;
+      const from = a < 0 ? b : a;   // a run filling the whole line waits for the other way
+      const to = b < 0 ? a : b;
+      for (let n = i; from >= 0 && n < j; n++) {
+        const t = (n - i + 1) / (j - i + 1);
+        const o = at(l, n);
+        for (let k = 0; k < 3; k++) p[o * 4 + k] = Math.round(p[from + k] * (1 - t) + p[to + k] * t);
+        fill[o] = 0;
+      }
+      i = j;
+    }
+  }
+}
+
+/** Each button's English word, in all three of its looks, becomes `verbs[row]`. */
+function relabelCommands(c, verbs) {
+  if (!verbs) return;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  const W = CMND_WORD;
+  const bw = W.x1 - W.x0;
+  const bh = W.y1 - W.y0;
+  for (let row = 0; row < CMND_CELL.rows; row++) {
+    if (!verbs[row]) continue;
+    // one mask for the three looks, so the word does not move by a pixel when the button lights up
+    const mask = textMask(verbs[row], W.font, bw, bh, W.cx - W.x0, W.base - W.y0, W.maxW, true);
+    for (let look = 0; look < CMND_CELL.looks; look++) {
+      const x0 = look * CMND_CELL.w + W.x0;
+      const y0 = row * CMND_CELL.h + W.y0 + (look === CMND_CELL.pressed ? CMND_CELL.pressedDy : 0);
+      const d = g.getImageData(x0, y0, bw, bh);
+      const p = d.data;
+      const was = p.slice();
+      const ink = lift(d, darker(0.88, 12), true);
+      let ratio = 1;
+      for (let i = 0; i < bw * bh; i++) {
+        const plain = lumAt(p, i * 4);
+        if (ink[i] && plain > 40) ratio = Math.min(ratio, lumAt(was, i * 4) / plain);
+      }
+      ratio = Math.max(0.12, Math.min(0.8, ratio));
+      for (let i = 0; i < bw * bh; i++) {
+        const k = 1 - mask[i] ** W.thin * (1 - ratio);
+        for (let j = 0; j < 3; j++) p[i * 4 + j] = Math.round(p[i * 4 + j] * k);
+      }
+      g.putImageData(d, x0, y0);
+    }
+  }
+}
+
+/** The SYSTEM panel's labels, on each of its three looks, become `words[key]`. */
+function relabelSystem(c, words) {
+  if (!words) return;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  for (const L of SYSTEM_LABELS) {
+    const text = words[L.key];
+    if (!text) continue;
+    const w = L.x1 - L.x0;
+    const h = L.y1 - L.y0;
+    const mask = textMask(text, `400 ${L.px}px ${SANS}`, w, h, L.cx - L.x0, L.base - L.y0, L.maxW, true);
+    for (let n = 0; n < SYSTEM_PANEL.n; n++) {
+      const x0 = SYSTEM_PANEL.x + L.x0;
+      const y0 = n * SYSTEM_PANEL.h + L.y0;
+      const d = g.getImageData(x0, y0, w, h);
+      const p = d.data;
+      lift(d, darker(0.88, 10), false);
+      for (let i = 0; i < w * h; i++) {
+        const a = mask[i] ** LABEL_THIN;
+        for (let j = 0; j < 3; j++) p[i * 4 + j] = Math.round(p[i * 4 + j] * (1 - a) + L.ink[j] * a);
+      }
+      g.putImageData(d, x0, y0);
+    }
+  }
 }
 
 // ---------------------------------------------------------------- save slot place names

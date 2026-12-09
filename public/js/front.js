@@ -101,7 +101,7 @@ const WORDS = {
       language: 'Language',
       langs: {
         en: 'Subtitles from the 2006 Special Edition',
-        ru: 'Subtitles from the 1997 Russian patch; scenes new in 2006 stay in English',
+        ru: 'Subtitles from the 1997 Russian patch; scenes new in 2006 are skipped',
         ja: 'The original Japanese script',
       },
       controls: 'Controls',
@@ -178,7 +178,7 @@ const WORDS = {
       language: 'Язык',
       langs: {
         en: 'Субтитры из Special Edition 2006 года',
-        ru: 'Субтитры из русского перевода 1997 года; сцены, добавленные в 2006 году, остаются на английском',
+        ru: 'Субтитры из русского перевода 1997 года; сцены, добавленные в 2006 году, пропускаются',
         ja: 'Оригинальный японский текст',
       },
       controls: 'Управление',
@@ -255,7 +255,7 @@ const WORDS = {
       language: '言語',
       langs: {
         en: '2006年版「特別編」の英語字幕',
-        ru: '1997年のロシア語パッチの字幕（2006年の新しいシーンは英語）',
+        ru: '1997年のロシア語パッチの字幕（2006年の新しいシーンは省略）',
         ja: 'オリジナルの日本語テキスト',
       },
       controls: '操作',

@@ -148,6 +148,10 @@ const PICTURE = {
     date: 'ДАТА РЕАЛЬНОГО МИРА',
     // the SAVE, LOAD and VOID levers' caps, as short as the pause panel's keys
     levers: ['СОХР.', 'ЗАГР.', 'УДАЛ.'],
+    // the exploration menu's buttons, in cmnd1's order (look, move, talk, think), as the hint (main.js) names them
+    verbs: ['смотреть', 'идти', 'говорить', 'думать'],
+    // and the SYSTEM panel beside them
+    system: { system: 'СИСТЕМА', disk: 'ДИСК', memory: 'ПАМЯТЬ', reset: 'СБРОС' },
   },
 };
 

@@ -369,7 +369,7 @@ const EXTRA_UI_LABELS = {
     hintChoice: 'С любым ответом сюжет идёт дальше. Что меняет каждый, видно на схеме сюжета.',
     hintChoiceAhead: 'Сюжет сам дойдёт до выбора, а там любой ответ ведёт дальше.',
     hintNone: 'Отсюда пути дальше не найдено.',
-    verbLook: 'СМОТРЕТЬ (look)', verbTalk: 'ГОВОРИТЬ (talk)', verbThink: 'ДУМАТЬ (think)', verbMove: 'ИДТИ (move)', verbSelect: 'ВЫБРАТЬ',
+    verbLook: 'СМОТРЕТЬ', verbTalk: 'ГОВОРИТЬ', verbThink: 'ДУМАТЬ', verbMove: 'ИДТИ', verbSelect: 'ВЫБРАТЬ',
     ended: 'Игра закрыта. Обновите страницу, чтобы запустить её снова.',
   },
   ja: {

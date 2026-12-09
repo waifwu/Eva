@@ -189,6 +189,16 @@ export class StageRenderer extends StageCore {
     this.savePanel.relang();
     this.pause.relang();
     this._relangLogo();
+    // the exploration menu on screen (or on its way) is lettered anew; one not yet asked for will be
+    if (this.cmnd && this.cmnd.atlas !== undefined) this._fetchCmndAtlas(this.cmnd);
+  }
+
+  /** The exploration menu's picture, lettered in the language of the moment, for the menu `c`. */
+  _fetchCmndAtlas(c) {
+    const lang = this.lang; // L pressed again before it is ready: the last language counts
+    this._fetchBitmap('/api/img/cmnd1?arc=frame').then((b) => {
+      if (this.cmnd === c && this.lang === lang) c.atlas = b ? b.img : c.atlas || null;
+    });
   }
 
   /** The title logo on screen is lettered in the new language: its layers get the picture lettered anew. */
@@ -885,7 +895,7 @@ export class StageRenderer extends StageCore {
     if (!c) return;
     if (c.atlas === undefined) {
       c.atlas = null;
-      this._fetchBitmap('/api/img/cmnd1?arc=frame').then((b) => { if (this.cmnd === c) c.atlas = b ? b.img : null; });
+      this._fetchCmndAtlas(c);
     }
     const img = c.atlas;
     if (!img) return;
