@@ -382,7 +382,8 @@ export class StageRenderer extends StageCore {
 
   /** The wheel scrolls the save list and zooms the album's picture; nothing else uses it. */
   wheel(ev) {
-    if (this.pause.visible) return this.pause.wheel(ev.deltaY) !== false;
+    // in pixels, though a browser counts it in lines or pages (the flowchart goes by how far it turned)
+    if (this.pause.visible) return this.pause.wheel(ev.deltaY * (ev.deltaMode === 1 ? 40 : ev.deltaMode === 2 ? 800 : 1)) !== false;
     if (this.menu || this.select02.active) return false;
     if (this._busy.album || this.album.previewing) return this.album.wheel(ev.deltaY) !== false;
     if (this._busy.save) return this.savePanel.wheel(ev.deltaY) !== false;
@@ -838,6 +839,12 @@ export class StageRenderer extends StageCore {
     if (split !== this._split) {
       this._split = split;
       this._layout();
+    }
+    // the pause panel's flowchart takes the whole window: the enlarged picture round it goes too
+    const covered = this.pause.covers;
+    if (covered !== this._covered && this.sceneCanvas) {
+      this._covered = covered;
+      this.sceneCanvas.style.visibility = covered ? 'hidden' : '';
     }
     const ctx = split ? this.sceneCtx : top;
     top.globalAlpha = 1;

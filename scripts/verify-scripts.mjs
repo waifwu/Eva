@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { createAssetStore } from '../server/server.mjs';
 import { normalizeLabel } from '../server/script-parser.mjs';
+import { buildChoices, FLOW_CHOICES } from '../public/js/flow.js';
+import { wayOn } from '../public/js/hint.js';
+import { findLabel } from '../public/js/vm.js';
 
 const store = createAssetStore();
 
@@ -117,4 +120,54 @@ console.log(`Verified ${totalDialogue} dialogue occurrences: ${ruMatched} use 19
 console.log(`Missing labels: ${missingLabels}, Missing assets: ${missingAssets}`);
 assert.equal(missingLabels, 0, 'Found unresolved labels!');
 assert.equal(missingAssets, 0, 'Found unresolved assets!');
+
+// The flowchart's choices are read from the scripts: each is where the flowchart expects it.
+{
+  const resolve = (sc, target) => {
+    const t = String(target || '').trim();
+    if (t in sc.labels) return sc.labels[t];
+    const norm = normalizeLabel(t);
+    return norm in sc.normalizedLabels ? sc.normalizedLabels[norm] : -1;
+  };
+  const blocks = buildChoices(store.scripts, resolve);
+  const byId = Object.fromEntries(blocks.map((b) => [b.id, b]));
+  const counts = (b) => b.waits.map((w) => w.items.length).join(',');
+  assert.equal(blocks.length, FLOW_CHOICES.length, 'a flowchart choice is missing');
+  assert.equal(counts(byId.quiz), '3');
+  assert.equal(counts(byId.date), '3,2,2,2,1,1,1,1,1,1');
+  assert.equal(counts(byId.mana), '2');
+  assert.equal(counts(byId.corridor), '3');
+  assert.equal(byId.final.waits[0].items.map((it) => it.ending).join(','), 'ava041,ava042,ava043,ja003');
+  // every item of the date plan is one of the three places, and each stop's places are the ones left
+  for (const w of byId.date.waits) for (const it of w.items) assert(it.place >= 0, `date plan item with no place: ${it.en}`);
+  assert.deepEqual(byId.date.places.map((p) => p.jp), ['駒ヶ岳山頂', 'おとぎの国の海賊船', '湯本温泉街']);
+  for (const w of byId.date.waits) {
+    const sc = store.scripts.get('ava025b');
+    const n = w.key.split('.').pop() | 0;
+    assert.equal(String(sc.instructions[n].cmd).trim(), '%select.wait', `${w.key} is not a wait`);
+  }
+  console.log(`Flowchart: ${blocks.length} choices, ${blocks.reduce((n, b) => n + b.waits.length, 0)} choice windows.`);
+}
+// The pause panel's hint finds the way on through every exploration: from its start, and from every place
+// a move can take it to (with the numbers the script gives its places at the start).
+{
+  let starts = 0;
+  let longest = 0;
+  for (const [stem, sc] of store.scripts) {
+    if (/^test/.test(stem) || !sc.instructions.some((x) => x.op === 'cmd' && String(x.cmd).trim() === '%cmnd.wait')) continue;
+    const story = () => !/^game/.test(stem);
+    const init = {};
+    for (const x of sc.instructions.slice(0, 120)) if (x.op === 'assign' && /^\d+$/.test(String(x.valueExpr).trim())) init[x.name] = Number(x.valueExpr);
+    const places = new Set(sc.instructions.filter((x) => x.op === 'cmd' && /^%cmnd\.move/.test(String(x.cmd).trim()) && x.args?.[0]).map((x) => x.args[0]));
+    const from = [0, ...[...places].map((t) => findLabel(sc, t))];
+    for (const pc of from) {
+      assert(pc >= 0, `${stem}: a move goes to no label`);
+      const r = wayOn(sc, { pc, vars: { ...init }, arrays: {}, callStack: [] }, { story });
+      assert(r && r.end === 'load', `${stem}: no way on from line ${pc}`);
+      starts++;
+      longest = Math.max(longest, r.steps.length);
+    }
+  }
+  console.log(`Hint: a way on from ${starts} places, the longest ${longest} picks.`);
+}
 console.log('ALL VERIFICATION CHECKS PASSED!');

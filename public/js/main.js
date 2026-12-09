@@ -8,12 +8,14 @@
  * this page has none, and Exit and full screen are in the pause panel.
  */
 import { AudioEngine } from './audio.js';
-import { panelWords, chapterTag } from './ui-words.js';
+import { panelWords, chapterTag, SAVE_PLACES_RU } from './ui-words.js';
 import { StageRenderer } from './stage.js';
 import { LINE_BITMAP_H } from './stage-core.js';
 import { ScriptVM } from './vm.js';
-import { ALBUM_NAMES, SAVE_PLACES } from './panel-data.js';
+import { ALBUM_NAMES, SAVE_PLACES, SAVE_PLACES_EN } from './panel-data.js';
 import { albumIndex } from './panel-album.js';
+import { buildChoices, routeOf, planOf } from './flow.js';
+import { wayOn } from './hint.js';
 
 const STORAGE_SETTINGS = 'gos_se_web_settings_v1';
 const STORAGE_SAVES = 'gos_se_web_saves_v1';   // { [slot 1..99]: { savedAt, vmState } }, the save screen's files
@@ -21,6 +23,8 @@ const STORAGE_QUICK = 'gos_se_web_quick_v1';   // the port's quick save
 const STORAGE_ALBUM_NAMES = 'gos_se_web_album_v1'; // what earlier versions kept: picture names
 const STORAGE_ALBUM = 'gos_se_web_album_v2';   // places in the album's list, as the original's ini keeps them
 const STORAGE_REACHED = 'gos_se_web_reached_v1'; // how far the story has been played: { furthest, endings }
+// the flowchart's record: { picked: { [choice window]: [items picked in any game] }, snaps: { [choice]: save } }
+const STORAGE_FLOW = 'gos_se_web_flow_v1';
 
 // The scripts that are not part of a game in progress.
 const FRONT_SCRIPTS = new Set(['start', 'starmenu', 'system01', 'testalbum2']);
@@ -44,6 +48,7 @@ const state = {
   pendingChoices: null,
   pendingChoiceOpts: null,
   script: '',            // the script that is running
+  flow: { blocks: null, picked: {}, snaps: {} }, // the story's choices (read from the scripts) and the record
   started: false,
   ended: false,
 };
@@ -210,6 +215,81 @@ function chapterReached(ch) {
   return at.n <= state.reached.furthest;
 }
 
+// ---- The flowchart's record ----
+// Every item picked in a choice window, in any game, and for each choice a save made as its window opened,
+// which the flowchart goes back to. What the game being played has picked is in its variables (flow.js).
+function loadFlow() {
+  try {
+    const r = JSON.parse(localStorage.getItem(STORAGE_FLOW) || 'null');
+    if (r && r.picked && typeof r.picked === 'object') state.flow.picked = r.picked;
+    if (r && r.snaps && typeof r.snaps === 'object') state.flow.snaps = r.snaps;
+  } catch { /* ignore */ }
+}
+
+function persistFlow() {
+  try {
+    localStorage.setItem(STORAGE_FLOW, JSON.stringify({ picked: state.flow.picked, snaps: state.flow.snaps }));
+  } catch {
+    // the browser's store is full: the saves at the choices go, what was picked stays
+    state.flow.snaps = {};
+    try { localStorage.setItem(STORAGE_FLOW, JSON.stringify({ picked: state.flow.picked, snaps: {} })); } catch { /* ignore */ }
+  }
+}
+
+/** The choice and the window of it that `key` names. */
+function flowWait(key) {
+  for (const block of state.flow.blocks || []) {
+    const wait = block.waits.find((w) => w.key === key);
+    if (wait) return { block, wait };
+  }
+  return null;
+}
+
+function notePick(key, item) {
+  const list = state.flow.picked[key] || (state.flow.picked[key] = []);
+  if (list.includes(item)) return false;
+  list.push(item);
+  list.sort((a, b) => a - b);
+  return true;
+}
+
+/** The picks a game's variables hold, from the port's record of them or from the story's own variables. */
+function notePicksFrom(vars) {
+  const blocks = state.flow.blocks;
+  if (!blocks || !vars) return false;
+  let changed = false;
+  const route = routeOf(vars, blocks);
+  for (const [key, item] of Object.entries(route)) if (flowWait(key) && Number.isInteger(item)) changed = notePick(key, item) || changed;
+  for (const block of blocks) {
+    if (!block.places) continue;
+    planOf(block, route, vars).forEach((place, stop) => {
+      if (place < 0) return;
+      for (const w of block.waits) {
+        const i = w.stop === stop ? w.items.findIndex((it) => it.place === place) : -1;
+        if (i >= 0) { changed = notePick(w.key, i) || changed; break; }
+      }
+    });
+  }
+  return changed;
+}
+
+/** The story's choices are read from the scripts once the game has its list of chapters. */
+async function loadChoices() {
+  try {
+    const stems = [...new Set(['ava023', 'ava025b', 'game11c', 'ava039b'])];
+    const scripts = new Map(await Promise.all(stems.map(async (s) => [s, await vm.fetchScript(s)])));
+    state.flow.blocks = buildChoices(scripts, (sc, target) => vm.resolveLabel(sc, target));
+  } catch (err) {
+    console.warn('[gos-se-web] The flowchart could not read the choices:', err);
+    state.flow.blocks = [];
+  }
+  // games saved before the flowchart kept its record have made choices too
+  let changed = false;
+  for (const rec of [...Object.values(loadSaves()), loadQuick()]) changed = notePicksFrom(rec?.vmState?.vars) || changed;
+  if (changed) persistFlow();
+  stage.pause.refresh();
+}
+
 // ---- The album's record ----
 function persistAlbum() {
   localStorage.setItem(STORAGE_ALBUM, JSON.stringify([...state.seen].sort((a, b) => a - b)));
@@ -257,6 +337,12 @@ const EXTRA_UI_LABELS = {
     exported: 'Save file written', imported: 'Save file read', badFile: 'Not a save file',
     quickSaved: 'Quick save made', albumUnlocked: 'All CGs unlocked', pauseHint: 'Right click / Esc: back',
     startNew: 'New Game', startContinue: 'Continue', notRead: 'Not yet read',
+    flowchart: 'Flowchart', flowHint: 'Click: go there / Right click, Esc: back', stop1: 'FIRST', stop2: 'THEN', stop3: 'LAST',
+    hint: 'Hint', hintNow: 'NOW', hintOn: 'the story goes on', hintStory: 'Nothing to pick here: the story goes on by itself.',
+    hintChoice: 'Any answer goes on with the story. The flowchart shows what each one changes.',
+    hintChoiceAhead: 'The story goes on by itself to a choice window, where any answer goes on.',
+    hintNone: 'No way on was found from here.',
+    verbLook: 'LOOK', verbTalk: 'TALK', verbThink: 'THINK', verbMove: 'MOVE', verbSelect: 'PICK',
     launch: 'Click to start', ended: 'The game has been closed. Reload the page to start it again.',
   },
   ru: {
@@ -266,6 +352,12 @@ const EXTRA_UI_LABELS = {
     exported: 'Файл сохранений записан', imported: 'Файл сохранений прочитан', badFile: 'Это не файл сохранений',
     quickSaved: 'Сохранено', albumUnlocked: 'Все CG открыты', pauseHint: 'ПКМ / Esc: назад',
     startNew: 'Новая игра', startContinue: 'Продолжить', notRead: 'Ещё не прочитано',
+    flowchart: 'Схема сюжета', flowHint: 'Клик: перейти / ПКМ, Esc: назад', stop1: 'СНАЧАЛА', stop2: 'ПОТОМ', stop3: 'В КОНЦЕ',
+    hint: 'Подсказка', hintNow: 'СЕЙЧАС', hintOn: 'сюжет идёт дальше', hintStory: 'Здесь выбирать нечего: сюжет идёт дальше сам.',
+    hintChoice: 'С любым ответом сюжет идёт дальше. Что меняет каждый, видно на схеме сюжета.',
+    hintChoiceAhead: 'Сюжет сам дойдёт до выбора, а там любой ответ ведёт дальше.',
+    hintNone: 'Отсюда пути дальше не найдено.',
+    verbLook: 'СМОТРЕТЬ (look)', verbTalk: 'ГОВОРИТЬ (talk)', verbThink: 'ДУМАТЬ (think)', verbMove: 'ИДТИ (move)', verbSelect: 'ВЫБРАТЬ',
     launch: 'Нажмите, чтобы начать', ended: 'Игра закрыта. Обновите страницу, чтобы запустить её снова.',
   },
   ja: {
@@ -275,6 +367,12 @@ const EXTRA_UI_LABELS = {
     exported: '書き出しました', imported: '読み込みました', badFile: 'セーブデータではありません',
     quickSaved: 'セーブしました', albumUnlocked: 'CGをすべて開放しました', pauseHint: '右クリック / Esc：戻る',
     startNew: 'はじめから', startContinue: 'つづきから', notRead: '未読',
+    flowchart: 'フローチャート', flowHint: 'クリック：移動 / 右クリック・Esc：戻る', stop1: '最初', stop2: '途中', stop3: '最後',
+    hint: 'ヒント', hintNow: '現在地', hintOn: '物語が進む', hintStory: 'ここで選ぶものはありません。物語はそのまま進みます。',
+    hintChoice: 'どの答えを選んでも物語は進みます。それぞれの違いはフローチャートで分かります。',
+    hintChoiceAhead: 'この先の選択肢まで物語はそのまま進みます。どの答えでも先へ進めます。',
+    hintNone: 'ここから先へ進む道が見つかりませんでした。',
+    verbLook: '見る', verbTalk: '話す', verbThink: '考える', verbMove: '移動', verbSelect: '選択',
     launch: 'クリックで開始', ended: 'ゲームを終了しました。再開するにはページを再読み込みしてください。',
   },
 };
@@ -437,6 +535,15 @@ const vm = new ScriptVM({
     onLocation() {},
     onChoices(items, opts) {
       renderChoices(items, opts);
+      // the first window of a choice of the story: a save is made, for the flowchart to go back to
+      const at = opts && opts.key ? flowWait(opts.key) : null;
+      if (at && at.wait === at.block.waits[0] && inGame()) {
+        state.flow.snaps[at.block.id] = { savedAt: Date.now(), vmState: vm.exportState() };
+        persistFlow();
+      }
+    },
+    onChosen(key, item) {
+      if (flowWait(key) && notePick(key, item)) persistFlow();
     },
     onCmndOpen(opts) {
       openCmndMenu(opts);
@@ -455,6 +562,8 @@ const vm = new ScriptVM({
     onScript(stem) {
       state.script = stem;
       noteReached(stem);
+      // a game loaded from a save brings the picks it was saved with
+      if (notePicksFrom(vm.vars)) persistFlow();
       stage.pause.refresh();
     },
     // Start on the title menu (the port's own): New Game or Continue, which loads the quick save. With no
@@ -623,6 +732,18 @@ async function jumpToChapter(ch) {
   await vm.startScript(ch.id, ch.label === '0,0' ? '' : ch.label, true);
 }
 
+/** From the flowchart: the game as it was when the choice's window last opened, the window open again. */
+async function jumpToChoice(block) {
+  const rec = state.flow.snaps[block.id];
+  if (!rec || !rec.vmState) return;
+  dropPause();
+  teardown();
+  audio.stopAll();
+  state.started = true;
+  if (!stage.subtitleSeenH) stage.subtitleSeenH = LINE_BITMAP_H;
+  await vm.importState(rec.vmState);
+}
+
 function setVolume(key, v) {
   state.volumes[key] = v;
   audio.setVolumes({ [key]: v });
@@ -631,7 +752,8 @@ function setVolume(key, v) {
 
 // Save files out and in, as one JSON file
 function exportSaves() {
-  const blob = new Blob([JSON.stringify({ saves: loadSaves(), quick: loadQuick(), album: [...state.seen], reached: { furthest: state.reached.furthest, endings: [...state.reached.endings] } }, null, 2)], { type: 'application/json' });
+  const flow = { picked: state.flow.picked, snaps: state.flow.snaps };
+  const blob = new Blob([JSON.stringify({ saves: loadSaves(), quick: loadQuick(), album: [...state.seen], reached: { furthest: state.reached.furthest, endings: [...state.reached.endings] }, flow }, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = 'gos-se-web-saves.json';
@@ -658,6 +780,16 @@ async function importSaves(file) {
     }
     noteReachedFromSaves();
     persistReached();
+    if (parsed.flow && typeof parsed.flow === 'object') {
+      for (const [key, items] of Object.entries(parsed.flow.picked || {})) {
+        if (Array.isArray(items)) for (const i of items) if (Number.isInteger(i)) notePick(key, i);
+      }
+      for (const [id, rec] of Object.entries(parsed.flow.snaps || {})) {
+        if (rec && rec.vmState && !state.flow.snaps[id]) state.flow.snaps[id] = rec;
+      }
+    }
+    for (const rec of [...Object.values(loadSaves()), loadQuick()]) notePicksFrom(rec?.vmState?.vars);
+    persistFlow();
     stage.savePanelHeaders(saveHeaders());
     stage.pause.note(t('imported'));
   } catch {
@@ -680,9 +812,9 @@ const pauseModel = {
     if (kickOnResume) vm.userAdvance();
     kickOnResume = false;
   },
-  hint: () => t('pauseHint'),
+  hint: (page) => t(page === 'flow' ? 'flowHint' : 'pauseHint'),
   title(page) {
-    const key = { main: 'pause', log: 'backlog', chapters: 'chapters', settings: 'settings', data: 'saveData' }[page];
+    const key = { main: 'pause', log: 'backlog', chapters: 'chapters', flow: 'flowchart', hint: 'hint', settings: 'settings', data: 'saveData' }[page];
     return upper(t(key));
   },
   empty: (page) => (page === 'log' ? t('noLog') : ''),
@@ -695,10 +827,119 @@ const pauseModel = {
       { text: words[0], lit: vm.skipMode, disabled: !game, act: () => { vm.skipMode = !vm.skipMode; if (vm.skipMode) kickOnResume = true; } },
       { text: words[1], lit: false, disabled: !game || !vm.script, act: quickSave },
       { text: words[2], lit: false, disabled: !loadQuick(), act: () => { dropPause(); quickLoad(); } },
+      { text: words[3], lit: false, disabled: !game || !vm.script, page: 'hint' },
     ];
   },
 
+  // The flowchart's steps, from the prologue down: the chapters and the choices between them, and under the
+  // climax's choice the endings. See panel-flow.js.
+  flow() {
+    const blocks = state.flow.blocks || [];
+    const lang = state.lang;
+    const ru = lang === 'ru';
+    const SE = new Set(['ja001', 'ja002', 'ja003']);
+    const chapters = (state.info?.chapters || []).filter((ch) => !ru || ch.tag !== 'se');
+    const branch = branchPlace();
+    const vars = vm.vars || {};
+    const route = routeOf(vars, blocks);
+    const picked = state.flow.picked;
+    const at = inGame() ? storyPlace(state.script) : null;
+    const open = state.pendingChoices && state.pendingChoiceOpts ? state.pendingChoiceOpts.key : null;
+    const name = (ch) => {
+      const s = ch[lang] || ch.en;
+      return ru ? s : s.replace(/\s*\(EN\)\s*$/, '');
+    };
+    // where in its script the game is, for the choices of that script
+    const pc = at && vm.script && storyPlace(vm.script.stem)?.key === at.key ? vm.pc - 1 : -1;
+    const steps = [];
+    for (const ch of chapters) {
+      const p = storyPlace(ch.id);
+      if (!p || p.n > branch) continue;
+      const reached = chapterReached(ch);
+      steps.push({
+        kind: 'chapter', n: p.n, sub: -1,
+        label: reached ? name(ch) : t('notRead'), tag: chapterTag(ch.tag, lang), reached,
+        act: reached ? () => jumpToChapter(ch) : null,
+      });
+    }
+    for (const b of blocks) {
+      const p = storyPlace(b.script);
+      if (!p) continue;
+      const keys = b.waits.map((w) => w.key);
+      const plan = b.places ? planOf(b, route, vars) : null;
+      // the game being played: not come to the choice yet, at its window, or gone on past it. A game played
+      // before the flowchart was there can be past a choice without the pick being known.
+      const idx = keys.map((k) => k.split('.').pop() | 0);
+      let where = 'before';
+      if (keys.includes(open)) where = 'at';
+      else if (at && at.n > p.n) where = 'after';
+      // where it is in the script tells only in the story's scripts, which run straight down; an exploration
+      // jumps about between its places, its choice among them
+      else if (at && at.n === p.n && /^ava/.test(b.script) && pc >= Math.min(...idx)) {
+        // between two of the plan's windows it is still at the plan
+        where = !plan || pc > Math.max(...idx) || plan.every((x) => x >= 0) ? 'after' : 'at';
+      }
+      const playing = where !== 'before' || keys.some((k) => k in route);
+      const reachedEnd = b.waits[0].items.some((it) => it.ending && state.reached.endings.has(it.ending));
+      const reached = playing || reachedEnd || !!state.flow.snaps[b.id] || keys.some((k) => picked[k]?.length) || state.reached.furthest > p.n;
+      const step = {
+        kind: b.places ? 'plan' : b.waits[0].items.some((it) => it.ending) ? 'final' : 'choice',
+        n: p.n, sub: b.waits[0].key.split('.').pop() | 0, where: playing && where === 'before' ? 'after' : where,
+        title: reached ? (b.title[lang] || b.title.en) : t('notRead'), tag: chapterTag('choice', lang), reached,
+        act: state.flow.snaps[b.id] ? () => jumpToChoice(b) : null,
+      };
+      if (b.places) {
+        step.stops = [t('stop1'), t('stop2'), t('stop3')];
+        step.places = b.places.map((pl) => localizeChoiceLabel(pl.en, pl.jp));
+        step.path = plan;
+        step.cells = [0, 1, 2].map((stop) => [0, 1, 2].map((place) => ({
+          now: plan[stop] === place,
+          ever: b.waits.some((w) => w.stop === stop && (picked[w.key] || []).some((i) => w.items[i]?.place === place)),
+        })));
+      } else {
+        const w = b.waits[0];
+        const items = w.items.map((it, i) => ({ it, i })).filter(({ it }) => !(ru && it.ending && SE.has(it.ending)));
+        step.items = items.map(({ it, i }) => ({
+          label: localizeChoiceLabel(it.en, it.jp),
+          now: route[w.key] === i,
+          // an ending played tells which answer was picked, in a game played before the flowchart too
+          ever: (picked[w.key] || []).includes(i) || (!!it.ending && state.reached.endings.has(it.ending)),
+        }));
+        if (step.kind === 'final') {
+          step.endings = items.map(({ it }) => {
+            const ch = (state.info?.chapters || []).find((c) => c.id === it.ending);
+            const reachedE = !!ch && state.reached.endings.has(it.ending);
+            const full = ch ? name(ch) : String(it.ending);
+            const cut = full.split(/\s+—\s+|・/);
+            // "Ending D (2006 SE New Ending)" is too wide for a quarter of the row: the note in brackets
+            // gives way to the chapter boxes' short tag
+            const note = cut[0].match(/^(.*?)\s*\(.+\)$/);
+            return {
+              head: note ? `${note[1]} · ${chapterTag(ch?.tag, lang)}` : cut[0], label: reachedE ? cut.slice(1).join(' — ') || full : t('notRead'), reached: reachedE,
+              here: !!at && at.key === it.ending,
+              act: reachedE ? () => jumpToChapter(ch) : null,
+            };
+          });
+        }
+      }
+      steps.push(step);
+    }
+    steps.sort((a, b) => a.n - b.n || a.sub - b.sub);
+    // the mark goes by the last step the game has come to: a chapter it is in or past, a choice whose window
+    // is open, or, on the line after it, a choice it has gone on past
+    if (at && at.n <= branch) {
+      let here = null;
+      for (const st of steps) {
+        if (st.kind === 'chapter' ? st.n <= at.n : st.where !== 'before') here = st;
+      }
+      if (here) here.here = here.kind === 'chapter' || here.where === 'at' ? true : 'after';
+    }
+    return steps;
+  },
+
   rows(page) {
+    if (page === 'flow') return [];
+    if (page === 'hint') return hintRows();
     if (page === 'log') {
       return state.backlog.slice().reverse().map((item) => ({
         label: upper(localizeSpeaker(item.speaker) || '—'),
@@ -767,6 +1008,7 @@ const pauseModel = {
       { label: upper(t('resume')), act: resumeGame },
       { label: upper(t('backlog')), page: 'log', disabled: state.backlog.length === 0 },
       { label: upper(t('chapters')), page: 'chapters' },
+      { label: upper(t('flowchart')), page: 'flow', disabled: !state.flow.blocks?.length },
       { label: upper(t('settings')), page: 'settings' },
       { label: upper(t('openingMovie')), disabled: !state.info?.hasOpeningMovie, act: replayMovie },
       { label: upper(t('saveData')), page: 'data' },
@@ -775,6 +1017,66 @@ const pauseModel = {
     ];
   },
 };
+
+// ---- The hint: the way on from where the game is (see hint.js) ----
+let hintMemo = null;
+
+/** A place of the save panel's table by its name in the scripts: with its area, or the place alone. */
+function placeName(loc, whole) {
+  const i = SAVE_PLACES.findIndex((r) => r[0] === String(loc || '').trim());
+  if (i < 0) return String(loc || '');
+  if (state.lang === 'ja') return SAVE_PLACES[i][0];
+  const name = (state.lang === 'ru' ? SAVE_PLACES_RU : SAVE_PLACES_EN)[i] || SAVE_PLACES_EN[i];
+  return whole ? name : name.split(/\s{2,}/).pop();
+}
+
+/**
+ * The fewest picks from where the game is, worked out once for each place in the script it is paused at.
+ * At an open menu or choice window the search starts at its wait, with the lists the window shows.
+ */
+function hintRoute() {
+  const sc = vm.script;
+  if (!inGame() || !sc) return null;
+  const prev = sc.instructions[vm.pc - 1];
+  const waiting = Boolean(vm._cmndResolve || vm._choiceResolve) && prev?.op === 'cmd' && /^%(cmnd|select)\.wait$/.test(String(prev.cmd).trim());
+  const key = `${sc.stem}:${vm.pc}:${waiting}:${JSON.stringify(vm.vars)}`;
+  if (hintMemo?.key === key) return hintMemo.route;
+  const route = wayOn(sc, {
+    pc: waiting ? vm.pc - 1 : vm.pc,
+    vars: vm.vars,
+    arrays: vm.arrays,
+    callStack: vm.callStack,
+    cmnd: vm.pendingCmnd,
+    selects: vm.pendingSelects,
+    cmndMode: vm.cmndMode,
+    location: vm.location,
+  }, { story: (s) => !/^game/.test(String(s.stem || '')) });   // a story script's choice window is the story's
+  hintMemo = { key, route: route ? { ...route, waiting } : { none: true } };
+  return hintMemo.route;
+}
+
+/** The hint's page: where the game is and each pick from there, or a few words when there is none to make. */
+function hintRows() {
+  const r = hintRoute();
+  if (!r) return [];
+  const note = (k) => [{ kind: 'note', label: t(k), still: true }];
+  if (r.none) return note('hintNone');
+  if (!r.steps.length) return note(r.end === 'choice' ? (r.waiting ? 'hintChoice' : 'hintChoiceAhead') : 'hintStory');
+  const verbs = { look: 'verbLook', talk: 'verbTalk', think: 'verbThink', move: 'verbMove', select: 'verbSelect' };
+  const rows = [];
+  const here = placeName(vm.location, true);
+  if (here) rows.push({ kind: 'place', label: here, tag: t('hintNow'), still: true });
+  r.steps.forEach((s, i) => {
+    const last = i === r.steps.length - 1;
+    // a button with one thing behind it is only clicked; the item is named when it opens a list
+    const item = s.list ? (s.verb === 'select' ? localizeChoiceLabel : localizeCmndLabel)(s.labelEn, s.labelJp) : '';
+    // where it leads, unless the item says so already (in Japanese the move list names the places)
+    let to = last ? t('hintOn') : (s.to && s.to !== s.at ? placeName(s.to) : '');
+    if (to === item) to = '';
+    rows.push({ kind: 'step', still: true, n: i + 1, verb: t(verbs[s.verb]), item, to, end: last, more: !last });
+  });
+  return rows;
+}
 
 // ---- UI Language Refresh ----
 function applyLanguage(newLang) {
@@ -888,9 +1190,11 @@ async function init() {
   state.translations = await trRes.json();
   loadReached();
   noteReachedFromSaves();
+  loadFlow();
 
   bindEvents();
   applyLanguage(state.lang);
+  loadChoices();
 
   // The original starts with sound the moment it is launched. A browser lets a page make sound only after
   // the visitor has clicked or pressed a key in it, so that click is what launches the game here.

@@ -14,8 +14,19 @@ function normalizeLabel(raw) {
     .trim();
 }
 
+/** Where a label is in a script, or -1. A move's `・往路` / `・復路` (the way out / back) may have no label of its own. */
+export function findLabel(script, target) {
+  const t = String(target || '').trim();
+  if (t in script.labels) return script.labels[t];
+  const norm = normalizeLabel(t);
+  if (norm in script.normalizedLabels) return script.normalizedLabels[norm];
+  const noWay = normalizeLabel(t.replace(/・(?:往路|復路)$/, ''));
+  if (noWay in script.normalizedLabels) return script.normalizedLabels[noWay];
+  return -1;
+}
+
 // Safe recursive-descent expression evaluator supporting Japanese identifiers and arrays
-function evalExpr(exprStr, vars, arrays) {
+export function evalExpr(exprStr, vars, arrays) {
   const tokens = [];
   let i = 0;
   const s = String(exprStr || '').trim();
@@ -148,6 +159,7 @@ function evalExpr(exprStr, vars, arrays) {
 }
 
 import { SAVE_PLACES } from './panel-data.js';
+import { ROUTE, choiceKey } from './flow.js';
 
 // Click pacing: what may run in a gap between two lines for it to count as silence it can skip
 const SILENT_GAP = /^(%face(2|X|close|closeAll|Formation)?|%timer\.(wait|delta))$/;
@@ -330,13 +342,7 @@ export class ScriptVM {
   }
 
   resolveLabel(script, target) {
-    const t = String(target || '').trim();
-    if (t in script.labels) return script.labels[t];
-    const norm = normalizeLabel(t);
-    if (norm in script.normalizedLabels) return script.normalizedLabels[norm];
-    const noWay = normalizeLabel(t.replace(/・(?:往路|復路)$/, ''));
-    if (noWay in script.normalizedLabels) return script.normalizedLabels[noWay];
-    return -1;
+    return findLabel(script, target);
   }
 
   stop() {
@@ -1518,15 +1524,20 @@ export class ScriptVM {
         if (kept.length) items = kept;
       }
       if (items.length > 0) {
+        // the port's flowchart knows a choice by its script and the wait's place in it
+        const key = choiceKey(this.script?.stem, this.pc - 1);
         const chosenIdx = await new Promise((resolve) => {
           this._blocks(); this._choiceResolve = resolve;
-          this.cb.onChoices(items, { cancel: false });
+          this.cb.onChoices(items, { cancel: false, key });
         });
         if (token !== this.runToken) return false;
         this.pendingSelects = [];
         const chosen = items[chosenIdx];
         this.vars['select.number'] = all.indexOf(chosen) + 1; // set before the jump (0x41a60d)
         if (chosen) {
+          // what was picked stays with the story's variables, so that saves carry it
+          this.vars[ROUTE + key] = all.indexOf(chosen);
+          if (this.cb.onChosen) this.cb.onChosen(key, all.indexOf(chosen));
           const idx = this.resolveLabel(this.script, chosen.target);
           if (idx >= 0) this.pc = idx;
         }

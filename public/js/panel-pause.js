@@ -1,7 +1,8 @@
 /**
  * The pause panel. This one is the port's own: the original has no pause. It holds everything the port adds
- * to the game (language, pacing, Skip, quick save, the log, the chapter list, sound levels, save
- * files in and out) and the two commands of the original's window menu, Exit and full screen.
+ * to the game (language, pacing, Skip, quick save, the log, the chapter list, the flowchart of the choices,
+ * sound levels, save files in and out) and the two commands of the original's window menu, Exit and full
+ * screen.
  *
  * It is made to look like a panel of the game. The body is the save panel's own picture (savpnl2), slides in
  * the way that panel does and keeps its RETURN button (savpnl1), which here goes back to the game. The plate
@@ -10,10 +11,15 @@
  * window's orange bar (select1) on the row under the pointer, and line work in the orange of the save
  * panel's display.
  *
+ * The flowchart is the one page that is not on the panel's screen: it takes the whole of the game's window,
+ * drawn as that screen is (the honeycomb, the head with its warning stripes, the orange line work), and goes
+ * back to the panel with Esc or a right click.
+ *
  * It keeps its own time: the stage stops stepping the game while this is up, but steps this.
  */
 import { PANEL_FRAME } from './panel-save.js';
 import { panelWords } from './ui-words.js';
+import { FlowView } from './panel-flow.js';
 
 const FRAME = PANEL_FRAME;
 const W = 800;
@@ -38,9 +44,10 @@ const L = {
   gauge: { x: 250, w: 200, segs: 20, h: 16 },
   // The save panel's plate: its lettering sits in these columns and rows, and the row above is plain.
   plate: { x0: 30, x1: 302, y0: 25, y1: 58, from: 22, base: 55, capPx: 41, maxW: 266, left: 35 },
-  // The strip of the panel that holds RETURN's frame, copied upwards three times over the levers, as far
-  // apart as RETURN and each other.
-  band: { x: 651, y: 446, w: 124, h: 95, firstY: 90, pitch: 119, count: 3 },
+  // The strip of the panel that holds RETURN's frame, copied upwards four times over the levers, down to
+  // RETURN's own. Set closer than the strip is high: each copy's plain metal at the top goes under the one
+  // above it, so every frame shows whole.
+  band: { x: 651, y: 446, w: 124, h: 95, firstY: 84, pitch: 89, count: 4 },
   // Inside one copy of that strip: the frame's lettering, the line right of it, the lamp, where a click counts.
   key: {
     label: { x: 17, y: 14, w: 55, h: 11, textX: 20, base: 24 },
@@ -51,6 +58,25 @@ const L = {
   ret: { x: 656, y: 448, w: 112, h: 80 },
   tab: { w: 118, h: 26, right: 14, zone: 46 },
 };
+
+// The flowchart's page, over the whole of the game's window (1024 x 666) rather than in the panel. The chart
+// is drawn `k` times its own size in `flow`, centred between the window's left edge and the scroll bar, with
+// room at the left for the mark by the step the game is at; `right` is where the head's and foot's lines end.
+const FULL = {
+  w: 1024,
+  h: 666,
+  right: 984,
+  head: { x: 40, y: 22, h: 26, titleX: 94, base: 44, ruleY: 55 },
+  foot: { ruleY: 624, base: 648 },
+  flow: { x: 64, y: 66, w: 868, h: 550, k: 1.3, clipX: 40 },
+  bar: { x: 964, y: 70, h: 546 },
+};
+const FULL_SCREEN = { x: 0, y: 0, w: FULL.w, h: FULL.h };
+const WHEEL_STEP = 40;           // the wheel's pixels to a step of the flowchart's scroll (a mouse's notch is 100)
+
+// A pick in the hint's list: its number's box, the room the menu's button word takes at least and at most,
+// and at most for where it leads.
+const HINT_ROW = { box: { x: 10, w: 28, h: 22 }, verbW: 64, verbMax: 150, toMax: 200 };
 
 // The choice window's bar (select1): a 59-px band in pieces, as stage.js cuts it.
 const BAR = { h: 59, rows: [59, 118], left: [0, 64], mid: [64, 249], tile: [241, 8], right: [313, 64], lineFrom: 33, lineW: 310, centre: 28 };
@@ -94,6 +120,23 @@ function makeCanvas(w, h) {
   return c;
 }
 
+/**
+ * `s` in lines no wider than `w` in `font`, at most `max` of them (the last one takes what is left and is
+ * narrowed to fit when drawn). Japanese, which has no spaces, breaks between any two letters.
+ */
+function wrap(ctx, s, w, font, max) {
+  ctx.font = font;
+  const words = /\s/.test(s) ? s.split(/(?<=\s)/) : [...s];
+  const lines = [''];
+  for (const word of words) {
+    const at = lines.length - 1;
+    const tried = lines[at] + word;
+    if (lines[at] && ctx.measureText(tried.trimEnd()).width > w && lines.length < max) lines.push(word.trimStart());
+    else lines[at] = tried;
+  }
+  return lines.map((l) => l.trim());
+}
+
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const inside = (r, m) => m.x >= r.x && m.x < r.x + r.w && m.y >= r.y && m.y < r.y + r.h;
 
@@ -120,9 +163,12 @@ export class PausePanel {
     this._leftDown = false;
     this._drag = null;       // { kind: 'gauge', i } or { kind: 'thumb', y, top }
     this._wheel = 0;
+    this._wheelPx = 0;       // on the flowchart: how far the wheel has turned, not yet scrolled
     this._lines = new Map(); // url -> picture of a line, for the log
     this._bars = new Map();
     this._tabK = 0;          // how far the tab at the top of the window is out, 0..1
+    this._flow = new FlowView();
+    this._flowY = 0;         // how far down the flowchart is shown, in pixels; it glides to the scroll's place
     this._clock = 0;
     this._ensureArt();
   }
@@ -157,6 +203,8 @@ export class PausePanel {
     this._wantOpen = false;
     this._drag = null;
     if (this._state === 0 || this._state === 2) return;
+    // from the flowchart (a jump to a place in it) the panel itself goes, with its first page on its screen
+    if (this._page === 'flow') { this._page = 'main'; this._scroll = 0; this._hover = null; this._flash = null; this.refresh(); }
     this._state = 2;
     this._frame = 0;
   }
@@ -175,8 +223,9 @@ export class PausePanel {
     if (!m) return;
     this._keys = m.keys();
     this._rows = m.rows(this._page);
+    if (this._page === 'flow') this._flow.set(m.flow ? m.flow() : [], FULL.flow.w / FULL.flow.k);
     this._title = m.title(this._page);
-    this._hint = m.hint();
+    this._hint = m.hint(this._page);
     this._scroll = clamp(this._scroll, 0, this._maxScroll());
   }
 
@@ -196,19 +245,37 @@ export class PausePanel {
   _goto(page) {
     this._page = page;
     this._scroll = 0;
+    this._wheelPx = 0;
     this._hover = null;
     this._flash = null;
     this._drag = null;
     this.refresh();
+    if (page === 'flow') {
+      // the chart opens where the game is
+      const y = this._flow.focusY() - this._flowSeen() / 2;
+      this._scroll = clamp(Math.round(y / this._pitch()), 0, this._maxScroll());
+      this._flowY = this._flowTarget();
+    }
   }
 
   // ---------------------------------------------------------------- the pointer
 
+  /** The pointer in the panel's own 800 x 600; on the flowchart's page, in the window's 1024 x 666. */
   _mouse() {
     const m = this.host.mouse;
     if (m.x < 0 || m.y < 0) return null;
+    if (this._full()) return { x: m.x, y: m.y };
     return { x: m.x - FRAME.x, y: m.y - this._panelTop() };
   }
+
+  /** True while the flowchart has the whole window. */
+  _full() { return this._page === 'flow' && this._state === 3; }
+
+  /** True while nothing of the game shows: the page may hide the enlarged picture of the wide layout. */
+  get covers() { return this._full(); }
+
+  /** How much of the chart's height shows at once, in the chart's own pixels. */
+  _flowSeen() { return FULL.flow.h / FULL.flow.k; }
 
   /** Acts at once, in the click itself: full screen, a file to pick and a file to save need that of a browser. */
   pointerDown(button) {
@@ -226,12 +293,13 @@ export class PausePanel {
       const k = this._keys[h.i];
       if (k && !k.disabled) {
         this._flash = { kind: 'key', i: h.i, t: 0 };
-        k.act();
-        this.refresh();
+        // a key with a page behind it opens it, and from it goes back to the first one
+        if (k.page) this._goto(this._page === k.page ? 'main' : k.page);
+        else { k.act(); this.refresh(); }
       }
     } else if (h.kind === 'row') {
       const row = this._rows[h.i];
-      if (!row || row.disabled) return true;
+      if (!row || row.disabled || row.still) return true;
       if (row.gauge !== undefined) {
         if (this._gaugeSet(h.i, m, true)) this._drag = { kind: 'gauge', i: h.i };
         return true;
@@ -239,6 +307,13 @@ export class PausePanel {
       this._flash = { kind: 'row', i: h.i, t: 0 };
       if (row.page) this._goto(row.page);
       else if (row.act) { row.act(); this.refresh(); }
+    } else if (h.kind === 'flow') {
+      const act = this._flow.act(h.i);
+      if (act) {
+        this._flash = { kind: 'flow', i: h.i, t: 0 };
+        act();
+        this.refresh();
+      }
     } else if (h.kind === 'up') {
       this._scrollBy(-1);
     } else if (h.kind === 'down') {
@@ -259,7 +334,9 @@ export class PausePanel {
 
   wheel(deltaY) {
     if (this._state !== 3) return true;
-    if (Math.abs(deltaY) > 1) this._wheel = deltaY > 0 ? 1 : -1;
+    // the flowchart, a long page, goes by how far the wheel turned: several notches can come between two frames
+    if (this._page === 'flow') this._wheelPx += deltaY;
+    else if (Math.abs(deltaY) > 1) this._wheel = deltaY > 0 ? 1 : -1;
     return true;
   }
 
@@ -278,10 +355,33 @@ export class PausePanel {
 
   // ---------------------------------------------------------------- what is where
 
-  _perPage() { return this._page === 'log' ? L.log.rows : L.list.rows; }
-  _pitch() { return this._page === 'log' ? L.log.pitch : L.list.pitch; }
-  _maxScroll() { return Math.max(0, this._rows.length - this._perPage()); }
-  _scrolls() { return this._rows.length > this._perPage(); }
+  _perPage() {
+    if (this._page === 'log') return L.log.rows;
+    if (this._page === 'flow') return Math.floor(this._flowSeen() / this._pitch());
+    // the first list has a row more than the others show; its rows are set closer instead
+    if (this._page === 'main') return Math.max(L.list.rows, this._rows.length);
+    return L.list.rows;
+  }
+
+  _pitch() {
+    if (this._page === 'log') return L.log.pitch;
+    if (this._page === 'main' && this._rows.length > L.list.rows) return Math.floor((L.list.rows * L.list.pitch) / this._rows.length);
+    return L.list.pitch;
+  }
+
+  /** How many steps the scroll bar counts: rows, or for the flowchart a row's height of it each. */
+  _total() {
+    if (this._page !== 'flow') return this._rows.length;
+    return this._perPage() + Math.ceil(Math.max(0, this._flow.height - this._flowSeen()) / this._pitch());
+  }
+
+  _maxScroll() { return Math.max(0, this._total() - this._perPage()); }
+  _scrolls() { return this._total() > this._perPage(); }
+
+  /** Where the flowchart is shown from for the scroll's place. */
+  _flowTarget() {
+    return clamp(this._scroll * this._pitch(), 0, Math.max(0, this._flow.height - this._flowSeen()));
+  }
 
   _scrollBy(n) {
     this._scroll = clamp(this._scroll + n, 0, this._maxScroll());
@@ -296,11 +396,12 @@ export class PausePanel {
 
   _barGeom() {
     const S = L.scroll;
-    const x = L.list.x + L.list.w - S.w;
-    const y = L.list.y;
-    const h = L.list.pitch * L.list.rows - 5;
+    const full = this._page === 'flow';
+    const x = full ? FULL.bar.x : L.list.x + L.list.w - S.w;
+    const y = full ? FULL.bar.y : L.list.y;
+    const h = full ? FULL.bar.h : L.list.pitch * L.list.rows - 5;
     const track = { x, y: y + S.w + 3, w: S.w, h: h - 2 * (S.w + 3) };
-    const n = this._rows.length;
+    const n = this._total();
     const th = Math.max(26, Math.round(track.h * this._perPage() / Math.max(n, 1)));
     const max = this._maxScroll();
     const ty = track.y + (max ? Math.round((track.h - th) * this._scroll / max) : 0);
@@ -322,6 +423,7 @@ export class PausePanel {
   }
 
   _hit(m) {
+    if (this._full()) return this._hitFull(m);
     if (inside(L.ret, m)) return { kind: 'return' };
     for (let i = 0; i < this._keys.length; i++) if (inside(this._keyRect(i, 'hit'), m)) return { kind: 'key', i };
     if (!inside(L.screen, m)) return null;
@@ -335,6 +437,21 @@ export class PausePanel {
     const n = Math.min(this._perPage(), this._rows.length - this._scroll);
     for (let k = 0; k < n; k++) if (inside(this._rowRect(k), m)) return { kind: 'row', i: this._scroll + k };
     return null;
+  }
+
+  /** What is under the pointer on the flowchart's page, `m` in the window's pixels. */
+  _hitFull(m) {
+    if (this._scrolls()) {
+      const b = this._barGeom();
+      if (inside(b.up, m)) return { kind: 'up' };
+      if (inside(b.down, m)) return { kind: 'down' };
+      if (inside(b.thumb, m)) return { kind: 'thumb' };
+      if (inside(b.track, m)) return { kind: 'track' };
+    }
+    const F = FULL.flow;
+    if (m.x < F.clipX || m.x >= FULL.bar.x - 8 || m.y < F.y || m.y >= F.y + F.h) return null;
+    const id = this._flow.hit((m.x - F.x) / F.k, (m.y - F.y) / F.k + this._flowY);
+    return id === null ? null : { kind: 'flow', i: id };
   }
 
   /** Sets a gauge row from where the pointer is; a little outside the gauge still counts while dragging. */
@@ -367,6 +484,13 @@ export class PausePanel {
 
     if (this._state === 3) {
       if (this._wheel) { this._scrollBy(this._wheel); this._wheel = 0; }
+      const notches = Math.trunc(this._wheelPx / WHEEL_STEP);
+      if (notches) { this._scrollBy(notches); this._wheelPx -= notches * WHEEL_STEP; }
+      if (this._page === 'flow') {
+        const to = this._flowTarget();
+        this._flowY += (to - this._flowY) * 0.35;
+        if (Math.abs(to - this._flowY) < 0.5) this._flowY = to;
+      }
       const pm = this._mouse();
       if (this._drag && this._leftDown && pm) {
         if (this._drag.kind === 'gauge') this._gaugeSet(this._drag.i, pm, false);
@@ -384,6 +508,7 @@ export class PausePanel {
       this._hover = h;
     } else {
       this._wheel = 0;
+      this._wheelPx = 0;
     }
 
     if (this._state === 1 && ++this._frame >= FRAME.openTops.length) { this._state = 3; this._frame = 0; }
@@ -406,6 +531,7 @@ export class PausePanel {
   paint(ctx) {
     this._paintTab(ctx);
     if (this._state === 0 || !this._art) return;
+    if (this._full()) { this._paintFull(ctx); return; }
     const { p1, chassis } = this._art;
     const top = this._panelTop();
     const q = (img, sx, sy, r) => this.host.drawQuad(ctx, img, sx, sy, r.w, r.h, FRAME.x + r.x, top + r.y, r.w, r.h);
@@ -468,7 +594,7 @@ export class PausePanel {
     const r = this._keyRect(i, 'lamp');
     const hover = this._hover && this._hover.kind === 'key' && this._hover.i === i && !k.disabled;
     const flash = this._flash && this._flash.kind === 'key' && this._flash.i === i;
-    const lit = k.lit || flash;
+    const lit = k.lit || flash || (k.page && this._page === k.page);
     const g = ctx.createLinearGradient(0, r.y, 0, r.y + r.h);
     let ink = '#2a281c';
     if (k.disabled) { g.addColorStop(0, '#5b5a48'); g.addColorStop(1, '#4b4a39'); ink = '#3a392c'; }
@@ -496,36 +622,38 @@ export class PausePanel {
     }
   }
 
-  _paintScreen(ctx) {
-    const S = L.screen;
-    ctx.drawImage(this._art.grid, S.x, S.y);
-
-    // head: warning stripes, the list's name, a rule
-    const Hd = L.head;
+  /**
+   * The screen's honeycomb, its head (warning stripes, the page's name, GAME SUSPENDED, a rule) and its foot
+   * (a rule, what the buttons do, the last thing that happened). `S` is the screen, `right` where the lines end.
+   */
+  _paintFrame(ctx, { S, head: Hd, foot: F, right, grid, hintW: hintMax }) {
+    ctx.drawImage(grid, S.x, S.y);
     ctx.drawImage(this._art.stripes, Hd.x, Hd.y);
     this._text(ctx, this._title, Hd.titleX, Hd.base, { size: 27, squeeze: 0.8, maxW: 300 });
     const words = panelWords(this.host.lang);
-    const sw = this._text(ctx, words.suspended, S.x + S.w - 20, Hd.base - 9, { size: 12, color: ORANGE, align: 'right', squeeze: 1 });
+    const sw = this._text(ctx, words.suspended, right, Hd.base - 9, { size: 12, color: ORANGE, align: 'right', squeeze: 1 });
     if (Math.floor(this._clock / 36) % 2 === 0) {
       // the line under it runs from the words' start to four pixels short of their end
       const lw = Math.round(sw || 112);
       ctx.fillStyle = ORANGE;
-      ctx.fillRect(S.x + S.w - 20 - lw, Hd.base + 1 - 9, lw - 4, 2);
+      ctx.fillRect(right - lw, Hd.base + 1 - 9, lw - 4, 2);
     }
-    this._text(ctx, words.edition, S.x + S.w - 20, Hd.base + 6, { size: 9, color: ORANGE_DEEP, align: 'right', squeeze: 1 });
+    this._text(ctx, words.edition, right, Hd.base + 6, { size: 9, color: ORANGE_DEEP, align: 'right', squeeze: 1 });
     ctx.fillStyle = ORANGE;
-    ctx.fillRect(Hd.x, Hd.ruleY, S.x + S.w - 20 - Hd.x, 2);
+    ctx.fillRect(Hd.x, Hd.ruleY, right - Hd.x, 2);
     ctx.fillRect(Hd.x, Hd.ruleY + 4, 96, 1);
 
-    // foot: a rule, what the buttons do, the last thing that happened
-    const F = L.foot;
     ctx.fillStyle = ORANGE_DEEP;
-    ctx.fillRect(Hd.x, F.ruleY, S.x + S.w - 20 - Hd.x, 1);
-    const hintW = this._text(ctx, this._hint, Hd.x, F.base, { size: 13, color: ORANGE, squeeze: 0.95, weight: 400, maxW: 250 });
+    ctx.fillRect(Hd.x, F.ruleY, right - Hd.x, 1);
+    const hintW = this._text(ctx, this._hint, Hd.x, F.base, { size: 13, color: ORANGE, squeeze: 0.95, weight: 400, maxW: hintMax });
     if (this._note) {
-      this._text(ctx, this._note, S.x + S.w - 20, F.base, { size: 15, color: AMBER, align: 'right', maxW: S.w - 60 - hintW });
+      this._text(ctx, this._note, right, F.base, { size: 15, color: AMBER, align: 'right', maxW: right - Hd.x - 40 - hintW });
     }
+  }
 
+  _paintScreen(ctx) {
+    const S = L.screen;
+    this._paintFrame(ctx, { S, head: L.head, foot: L.foot, right: S.x + S.w - 20, grid: this._art.grid, hintW: 250 });
     const n = Math.min(this._perPage(), this._rows.length - this._scroll);
     if (!this._rows.length && this.model) {
       this._text(ctx, this.model.empty(this._page), L.list.x + 16, L.list.y + 28, { size: 18, color: GREY });
@@ -534,9 +662,36 @@ export class PausePanel {
     if (this._scrolls()) this._paintScroll(ctx);
   }
 
+  /** The flowchart's page over the whole window: the screen's dark and its frame, the chart, the scroll bar. */
+  _paintFull(ctx) {
+    if (!this._art.gridFull) this._art.gridFull = this._makeGrid(FULL.w, FULL.h, 14);
+    ctx.save();
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, FULL.w, FULL.h);
+    this._paintFrame(ctx, { S: FULL_SCREEN, head: FULL.head, foot: FULL.foot, right: FULL.right, grid: this._art.gridFull, hintW: 420 });
+    const F = FULL.flow;
+    const top = Math.round(this._flowY);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(F.clipX, F.y, FULL.bar.x - 8 - F.clipX, F.h);
+    ctx.clip();
+    ctx.translate(F.x, F.y);
+    ctx.scale(F.k, F.k);
+    ctx.translate(0, -top);
+    const hover = this._hover && this._hover.kind === 'flow' ? this._hover.i : null;
+    const flash = this._flash && this._flash.kind === 'flow' ? { id: this._flash.i, t: this._flash.t } : null;
+    this._flow.paint(ctx, { sel: this._art.sel, from: top, to: top + this._flowSeen(), hover, flash, clock: this._clock });
+    ctx.restore();
+    if (this._scrolls()) this._paintScroll(ctx);
+    ctx.restore();
+  }
+
   _paintRow(ctx, k, row) {
     const i = this._scroll + k;
     const r = this._rowRect(k);
+    if (this._page === 'hint') { this._paintHintRow(ctx, r, row); return; }
     const hover = this._hover && this._hover.kind === 'row' && this._hover.i === i && !row.disabled;
     const flash = this._flash && this._flash.kind === 'row' && this._flash.i === i;
     const ink = row.disabled ? GREY : WHITE;
@@ -615,6 +770,60 @@ export class PausePanel {
       const bar = this._bar(flash && Math.floor(this._flash.t / 5) % 2 === 0 ? 1 : 0, r.w);
       const lineW = bar.width - (BAR.left[1] + BAR.mid[1] + BAR.right[1]) + BAR.lineW;
       this.host.drawQuad(ctx, bar, 0, 0, bar.width, BAR.h, r.x + (r.w - lineW) / 2 - BAR.lineFrom, Math.round(mid) - BAR.centre, bar.width, BAR.h);
+    }
+  }
+
+  /**
+   * A row of the hint: where the game is, a pick (its number, the menu's button, the item of the list it
+   * opens, where it leads) or a few words. The numbers are joined down the page, as the steps of a way.
+   */
+  _paintHintRow(ctx, r, row) {
+    const mid = r.y + r.h / 2;
+    const right = r.x + r.w - 16;
+    if (row.kind === 'note') {
+      const lines = wrap(ctx, row.label, r.w - 32, `400 18px ${SERIF}`, 2);
+      lines.forEach((s, j) => this._text(ctx, s, r.x + 16, mid + 6 + (j - (lines.length - 1) / 2) * 20, { size: 18, weight: 400, squeeze: 1, maxW: r.w - 32 }));
+      return;
+    }
+    if (row.kind === 'place') {
+      ctx.font = `700 11px ${SERIF}`;
+      const tw = Math.ceil(ctx.measureText(row.tag).width) + 12;
+      ctx.strokeStyle = ORANGE;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(r.x + 10.5, mid - 8.5, tw, 17);
+      this._text(ctx, row.tag, r.x + 10 + tw / 2, mid + 4, { size: 11, color: ORANGE, align: 'center', squeeze: 1 });
+      this._text(ctx, row.label, r.x + 10 + tw + 12, mid + 7, { size: 21, maxW: right - (r.x + 22 + tw) });
+      ctx.fillStyle = ORANGE_DEEP;
+      ctx.fillRect(r.x, r.y + r.h + 2, r.w, 1);
+      return;
+    }
+    const H = HINT_ROW;
+    const bx = r.x + H.box.x;
+    if (row.more) {
+      ctx.fillStyle = ORANGE_DEEP;
+      ctx.fillRect(bx + H.box.w / 2 - 1, mid + H.box.h / 2, 2, this._pitch() - H.box.h);
+    }
+    ctx.strokeStyle = ORANGE;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(bx + 0.5, mid - H.box.h / 2 + 0.5, H.box.w - 1, H.box.h - 1);
+    this._text(ctx, String(row.n), bx + H.box.w / 2, mid + 6, { size: 16, color: AMBER, align: 'center', squeeze: 1 });
+    const vx = bx + H.box.w + 12;
+    const vw = this._text(ctx, row.verb, vx, mid + 6, { size: 15, color: ORANGE, squeeze: 0.92, maxW: H.verbMax });
+    let toW = 0;
+    if (row.to) {
+      toW = this._text(ctx, row.to, right, mid + 6, { size: 16, color: row.end ? ORANGE : AMBER, align: 'right', maxW: H.toMax });
+      const ax = right - toW - 10;
+      ctx.fillStyle = row.end ? ORANGE : AMBER;
+      ctx.beginPath();
+      ctx.moveTo(ax + 6, mid);
+      ctx.lineTo(ax, mid - 5);
+      ctx.lineTo(ax, mid + 5);
+      ctx.fill();
+      toW += 18;
+    }
+    if (row.item) {
+      const ix = vx + Math.max(vw, H.verbW) + 10;
+      this._text(ctx, row.item, ix, mid + 7, { size: 21, maxW: right - toW - 10 - ix });
     }
   }
 
@@ -697,7 +906,7 @@ export class PausePanel {
   }
 
   /**
-   * The save panel's picture turned into this panel's: PAUSE PANEL on the plate, and RETURN's frame three
+   * The save panel's picture turned into this panel's: PAUSE PANEL on the plate, and RETURN's frame four
    * more times where the levers were, each with a name of its own.
    */
   _makeChassis(p2) {
@@ -730,12 +939,13 @@ export class PausePanel {
     g.fillText(name, 0, 0);
     g.restore();
 
-    // the lamp keys: RETURN's strip of the panel, metal and frame and all, copied over the levers
+    // the lamp keys: RETURN's strip of the panel, metal and frame and all, copied over the levers, from the
+    // lowest up (see L.band)
     const B = L.band;
     const strip = g.getImageData(B.x, B.y, B.w, B.h);
     const K = L.key;
     const names = words.lamps;
-    for (let i = 0; i < B.count; i++) {
+    for (let i = B.count - 1; i >= 0; i--) {
       const y = B.firstY + B.pitch * i;
       g.putImageData(strip, B.x, y);
       // RETURN's lettering goes: each row takes the metal's colour from the strip's clean left edge
@@ -824,9 +1034,9 @@ export class PausePanel {
     return c;
   }
 
-  /** What lies behind the lists: a faint honeycomb and brackets in the corners. */
-  _makeGrid() {
-    const S = L.screen;
+  /** What lies behind the lists: a faint honeycomb and brackets in the corners, `m` in from them. */
+  _makeGrid(w = L.screen.w, h = L.screen.h, m = 9) {
+    const S = { w, h };
     const c = makeCanvas(S.w, S.h);
     const g = c.getContext('2d');
     g.strokeStyle = 'rgba(243, 152, 0, 0.07)';
@@ -851,7 +1061,6 @@ export class PausePanel {
     }
     g.strokeStyle = 'rgba(243, 152, 0, 0.55)';
     g.lineWidth = 2;
-    const m = 9;
     const a = 16;
     for (const [x, y, sx, sy] of [[m, m, 1, 1], [S.w - m, m, -1, 1], [m, S.h - m, 1, -1], [S.w - m, S.h - m, -1, -1]]) {
       g.beginPath();
