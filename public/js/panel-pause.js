@@ -358,14 +358,14 @@ export class PausePanel {
   _perPage() {
     if (this._page === 'log') return L.log.rows;
     if (this._page === 'flow') return Math.floor(this._flowSeen() / this._pitch());
-    // the first list has a row more than the others show; its rows are set closer instead
-    if (this._page === 'main') return Math.max(L.list.rows, this._rows.length);
+    // the first list and the settings have a row more than the others show; their rows are set closer instead
+    if (this._page === 'main' || this._page === 'settings') return Math.max(L.list.rows, this._rows.length);
     return L.list.rows;
   }
 
   _pitch() {
     if (this._page === 'log') return L.log.pitch;
-    if (this._page === 'main' && this._rows.length > L.list.rows) return Math.floor((L.list.rows * L.list.pitch) / this._rows.length);
+    if ((this._page === 'main' || this._page === 'settings') && this._rows.length > L.list.rows) return Math.floor((L.list.rows * L.list.pitch) / this._rows.length);
     return L.list.pitch;
   }
 
@@ -573,8 +573,8 @@ export class PausePanel {
   }
 
   /** A text on one line at (x, y), narrowed as the plates' lettering is and further when it has to fit. */
-  _text(ctx, s, x, y, { size = 21, color = WHITE, align = 'left', maxW = 0, squeeze = 0.88, weight = 700 } = {}) {
-    ctx.font = `${weight} ${size}px ${SERIF}`;
+  _text(ctx, s, x, y, { size = 21, color = WHITE, align = 'left', maxW = 0, squeeze = 0.88, weight = 700, family = null } = {}) {
+    ctx.font = `${weight} ${size}px ${family || SERIF}`;
     ctx.textBaseline = 'alphabetic';
     const w = ctx.measureText(s).width;
     let k = squeeze;
@@ -717,7 +717,18 @@ export class PausePanel {
           ctx.drawImage(pic.img, pic.sx, pic.sy, pic.sw, pic.sh, r.x + 10, top + Math.max(0, (room - h) / 2), pic.sw * s, h);
         }
       } else if (row.text) {
-        this._text(ctx, row.text, r.x + 10, r.y + 37, { size: 18, weight: 400, squeeze: 1, maxW: r.w - 16 });
+        // a line as text (Japanese, or any line in the Font setting's face): one row, or two smaller ones
+        const family = row.font || null;
+        const weight = row.weight || 400;
+        const maxW = r.w - 16;
+        ctx.font = `${weight} 18px ${family || SERIF}`;
+        if (ctx.measureText(row.text).width <= maxW) {
+          this._text(ctx, row.text, r.x + 10, r.y + 37, { size: 18, weight, squeeze: 1, maxW, family });
+        } else {
+          wrap(ctx, row.text, maxW, `${weight} 15px ${family || SERIF}`, 2).forEach((line, j) => {
+            this._text(ctx, line, r.x + 10, r.y + 31 + j * 16, { size: 15, weight, squeeze: 1, maxW, family });
+          });
+        }
       }
       return;
     }
@@ -743,7 +754,7 @@ export class PausePanel {
       rightEdge -= tw + 10;
     }
     if (row.value !== undefined) {
-      const vw = this._text(ctx, row.value, rightEdge, mid + 7, { size: 19, color: row.disabled ? GREY : AMBER, align: 'right', maxW: 250 });
+      const vw = this._text(ctx, row.value, rightEdge, mid + 7, { size: 19, color: row.disabled ? GREY : AMBER, align: 'right', maxW: 250, family: row.valueFont || null });
       rightEdge -= vw + 14;
     }
     let labelMax = rightEdge - (r.x + 16);

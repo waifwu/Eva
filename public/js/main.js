@@ -17,6 +17,7 @@ import { albumIndex } from './panel-album.js';
 import { buildChoices, routeOf, planOf } from './flow.js';
 import { wayOn } from './hint.js';
 import { FrontPage } from './front.js';
+import { FONT_KEYS, fontFamily, fontWeight } from './fonts.js';
 
 const STORAGE_SETTINGS = 'gos_se_web_settings_v1';
 const STORAGE_SAVES = 'gos_se_web_saves_v1';   // { [slot 1..99]: { savedAt, vmState } }, the save screen's files
@@ -39,6 +40,7 @@ const state = {
   timingMode: 'sync', // 'sync' | 'click'
   showJpSub: false,
   wide: true,            // the port's wide layout: the picture enlarged, the line on it
+  font: 'original',      // the Font setting (fonts.js): the game's own lettering, or a face to letter the story in
   volumes: { voice: 1, bgm: 1, se: 1 }, // the original plays every channel at full level
   quality: { event: 2, faceTexture: 0, faceScale: 2 },
   info: null,
@@ -93,6 +95,7 @@ function loadSettings() {
     if (['sync', 'click'].includes(s.timingMode)) state.timingMode = s.timingMode;
     if (typeof s.showJpSub === 'boolean') state.showJpSub = s.showJpSub;
     if (typeof s.wide === 'boolean') state.wide = s.wide;
+    if (FONT_KEYS.includes(s.font)) state.font = s.font;
     if (typeof s.frontTab === 'string') state.frontTab = s.frontTab;
     if (s.volumes) state.volumes = { ...state.volumes, ...s.volumes };
     if (s.quality) {
@@ -110,6 +113,7 @@ function saveSettings() {
     timingMode: state.timingMode,
     showJpSub: state.showJpSub,
     wide: state.wide,
+    font: state.font,
     volumes: state.volumes,
     quality: state.quality,
     frontTab: state.frontTab,
@@ -337,7 +341,8 @@ function unlockCg(name, persist = true) {
 const EXTRA_UI_LABELS = {
   en: {
     returnTitle: 'Return to Title', exitGame: 'Exit Game', resume: 'Resume Game', pause: 'Pause',
-    saveData: 'Save Data', fullScreen: 'Full Screen', layout: 'Layout', layoutWide: 'Wide', layoutOriginal: 'Original', jpLine: 'Japanese Line', paceSync: 'Voice Sync', paceClick: 'Click',
+    saveData: 'Save Data', fullScreen: 'Full Screen', layout: 'Layout', layoutWide: 'Wide', layoutOriginal: 'Original', jpLine: 'Japanese Line',
+    font: 'Font', fontOriginal: 'Original', fontSans: 'Sans-serif', fontSerif: 'Serif', fontRounded: 'Rounded', paceSync: 'Voice Sync', paceClick: 'Click',
     on: 'On', off: 'Off', exportFile: 'Export Save File', importFile: 'Import Save File',
     exported: 'Save file written', imported: 'Save file read', badFile: 'Not a save file',
     quickSaved: 'Quick save made', albumUnlocked: 'All CGs unlocked', pauseHint: 'Right click / Esc: back',
@@ -352,7 +357,8 @@ const EXTRA_UI_LABELS = {
   },
   ru: {
     returnTitle: 'В главное меню', exitGame: 'Выйти из игры', resume: 'Продолжить игру', pause: 'Пауза',
-    saveData: 'Сохранения', fullScreen: 'Полный экран', layout: 'Вид', layoutWide: 'Широкий', layoutOriginal: 'Оригинал', jpLine: 'Японская строка', paceSync: 'По озвучке', paceClick: 'По клику',
+    saveData: 'Сохранения', fullScreen: 'Полный экран', layout: 'Вид', layoutWide: 'Широкий', layoutOriginal: 'Оригинал', jpLine: 'Японская строка',
+    font: 'Шрифт', fontOriginal: 'Оригинал', fontSans: 'Без засечек', fontSerif: 'С засечками', fontRounded: 'Округлый', paceSync: 'По озвучке', paceClick: 'По клику',
     on: 'Вкл', off: 'Выкл', exportFile: 'Экспорт сохранений', importFile: 'Импорт сохранений',
     exported: 'Файл сохранений записан', imported: 'Файл сохранений прочитан', badFile: 'Это не файл сохранений',
     quickSaved: 'Сохранено', albumUnlocked: 'Все CG открыты', pauseHint: 'ПКМ / Esc: назад',
@@ -367,7 +373,8 @@ const EXTRA_UI_LABELS = {
   },
   ja: {
     returnTitle: 'タイトルへ戻る', exitGame: 'ゲーム終了', resume: 'ゲーム再開', pause: 'ポーズ',
-    saveData: 'セーブデータ', fullScreen: 'フルスクリーン', layout: 'レイアウト', layoutWide: 'ワイド', layoutOriginal: 'オリジナル', jpLine: '日本語字幕', paceSync: 'ボイス同期', paceClick: 'クリック送り',
+    saveData: 'セーブデータ', fullScreen: 'フルスクリーン', layout: 'レイアウト', layoutWide: 'ワイド', layoutOriginal: 'オリジナル', jpLine: '日本語字幕',
+    font: 'フォント', fontOriginal: 'オリジナル', fontSans: 'ゴシック', fontSerif: '明朝', fontRounded: '丸ゴシック', paceSync: 'ボイス同期', paceClick: 'クリック送り',
     on: 'ON', off: 'OFF', exportFile: 'セーブデータ書き出し', importFile: 'セーブデータ読み込み',
     exported: '書き出しました', imported: '読み込みました', badFile: 'セーブデータではありません',
     quickSaved: 'セーブしました', albumUnlocked: 'CGをすべて開放しました', pauseHint: '右クリック / Esc：戻る',
@@ -383,6 +390,8 @@ const EXTRA_UI_LABELS = {
 };
 const LANG_ORDER = ['en', 'ru', 'ja'];
 const LANG_NAMES = { en: 'English', ru: 'Русский', ja: '日本語' };
+// the words of the Font setting's choices (fonts.js)
+const FONT_WORDS = { original: 'fontOriginal', sans: 'fontSans', serif: 'fontSerif', rounded: 'fontRounded' };
 
 function t(key) {
   const dict = state.translations?.ui?.[state.lang] || state.translations?.ui?.en || {};
@@ -417,6 +426,36 @@ function showToast(msg, ms = 2000) {
   if (ms > 0) showToast._t = setTimeout(() => { stageToast.hidden = true; }, ms);
 }
 
+// ---- The lines' text ----
+// The English and Russian lines are pictures in the game. Their text, read from those pictures, is asked for
+// once a font other than the original's is picked, and the lines are then lettered in that font.
+let linesText = null;        // { en, ru } once it has come, false if the server has none
+let linesAsked = null;
+
+function needLinesText() {
+  if (!linesAsked && state.font !== 'original') {
+    linesAsked = fetch('/api/lines')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => { linesText = j && j.en ? j : false; })
+      .catch(() => { linesText = false; });
+  }
+  return linesAsked || Promise.resolve();
+}
+
+/** A line's text in the language being played, as its picture would show it: '' when there is none. */
+function lineText(dlg) {
+  if (!linesText || !dlg) return '';
+  const key = String(dlg.id || '').trim().replace(/\.[^.]+$/, '').toLowerCase();
+  // Russian has no lines for the scenes new in 2006; the game shows the English picture there too
+  return (state.lang === 'ru' && linesText.ru[key]) || linesText.en[key] || '';
+}
+
+function applyFont() {
+  stage.setFont(state.font);
+  renderCurrentDialogue();
+  needLinesText().then(() => { renderCurrentDialogue(); stage.pause.refresh(); });
+}
+
 // ---- Dialogue line ----
 // The line is drawn by the stage on the game canvas, in the band under the picture, as the original does:
 // no speaker name, no location label, no click marker.
@@ -432,7 +471,10 @@ function renderCurrentDialogue() {
   }
   // In Russian mode the server falls back to the 2006 English bitmap for scenes the 1997 patch lacks.
   const secondary = state.showJpSub && dlg.jp ? dlg.jp : '';
-  stage.showSubtitleBitmap(subtitleUrl(dlg.id), secondary);
+  // a font other than the original's: the line's text in it, the picture only if there is no text
+  const text = state.font !== 'original' ? lineText(dlg) : '';
+  if (text) stage.showSubtitleText(text, secondary);
+  else stage.showSubtitleBitmap(subtitleUrl(dlg.id), secondary);
 }
 
 // ---- Choice window & Adventure Command UI ----
@@ -946,12 +988,19 @@ const pauseModel = {
     if (page === 'flow') return [];
     if (page === 'hint') return hintRows();
     if (page === 'log') {
-      return state.backlog.slice().reverse().map((item) => ({
-        label: upper(localizeSpeaker(item.speaker) || '—'),
-        url: state.lang === 'ja' ? null : subtitleUrl(item.id),
-        text: state.lang === 'ja' ? item.jp : '',
-        small: state.lang !== 'ja' && state.showJpSub ? item.jp : '',
-      }));
+      const ja = state.lang === 'ja';
+      const font = fontFamily(state.font);
+      return state.backlog.slice().reverse().map((item) => {
+        const text = ja ? item.jp : (font ? lineText(item) : '');
+        return {
+          label: upper(localizeSpeaker(item.speaker) || '—'),
+          url: ja || text ? null : subtitleUrl(item.id),
+          text,
+          font,
+          weight: font ? fontWeight(state.font, text) : 400,
+          small: !ja && state.showJpSub ? item.jp : '',
+        };
+      });
     }
     if (page === 'chapters') {
       // in Russian the 2006 scenes are not played (they have no Russian lines), so they are not listed
@@ -982,6 +1031,13 @@ const pauseModel = {
           value: onOff(state.showJpSub && state.lang !== 'ja'),
           disabled: state.lang === 'ja',
           act: () => { state.showJpSub = !state.showJpSub; saveSettings(); renderCurrentDialogue(); },
+        },
+        {
+          // the value is shown in the face it names
+          label: upper(t('font')),
+          value: upper(t(FONT_WORDS[state.font])),
+          valueFont: fontFamily(state.font),
+          act: () => { state.font = FONT_KEYS[(FONT_KEYS.indexOf(state.font) + 1) % FONT_KEYS.length]; saveSettings(); applyFont(); },
         },
         gauge('voice', 'voiceVolume'),
         gauge('bgm', 'bgmVolume'),
@@ -1184,6 +1240,7 @@ function bindEvents() {
 async function init() {
   loadSettings();
   applyLayout();
+  applyFont();
   loadAlbum();
   audio.setVolumes(state.volumes);
   vm.timingMode = state.timingMode;

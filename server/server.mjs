@@ -23,6 +23,9 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = path.resolve(__dirname, '..');
 const PUBLIC_DIR = path.join(PROJECT_ROOT, 'public');
 const RU_DIR = path.join(PROJECT_ROOT, 'data', 'ru');
+// The text of every line, read from the subtitle pictures: the page letters a line with it when a font other
+// than the original is picked in Settings.
+const LINES_PATH = path.join(PROJECT_ROOT, 'data', 'lines.json');
 
 const LOCAL_GAME_DATA = path.join(PROJECT_ROOT, 'game-data');
 const DEFAULT_SE_DIR = fs.existsSync(path.join(LOCAL_GAME_DATA, 'text.idx'))
@@ -522,6 +525,11 @@ export function startServer(port = PORT) {
   const store = createAssetStore();
   const order = storyOrder(store);
   const ruIdList = Array.from(store.ruTextBmp.map.keys());
+  let linesText = null;
+  try {
+    const j = JSON.parse(fs.readFileSync(LINES_PATH, 'utf-8'));
+    linesText = { en: j.en || {}, ru: j.ru || {} };
+  } catch { /* no file: the lines stay pictures whatever the font */ }
 
   const server = http.createServer((req, res) => {
     try {
@@ -549,6 +557,15 @@ export function startServer(port = PORT) {
 
       if (p === '/api/translations') {
         return sendJson(res, store.translations);
+      }
+
+      if (p === '/api/lines') {
+        if (!linesText) {
+          res.writeHead(404);
+          res.end('No line text (data/lines.json)');
+          return;
+        }
+        return sendJson(res, linesText);
       }
 
       if (p === '/api/sub-manifest') {

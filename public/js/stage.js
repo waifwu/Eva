@@ -11,6 +11,7 @@
  * reproduces that for every flat picture; the layers the title screen tilts are drawn with WebGL.
  */
 import { StageCore, FRAME_MS, VIEW_W, PIC_H, WIN_H, LINE_BITMAP_H } from './stage-core.js';
+import { fontFamily, fontWeight, JAPANESE } from './fonts.js';
 import { QuadGL, M } from './gl-quads.js';
 import { camera, layerWorld, LOGO_AT, BG03_NAMES } from './title-layers.js';
 import { Select02 } from './panel-select02.js';
@@ -152,6 +153,8 @@ export class StageRenderer extends StageCore {
 
     this.subtitleText = null;  // { main, secondary } when the line is shown as text instead of a bitmap
     this._subToken = 0;
+    this._family = null;       // the faces of the Font setting; null: the original's own lettering
+    this._fontKey = 'original';
 
     this.menu = null;          // open choice window
     this.cmnd = null;          // command menu on screen
@@ -413,6 +416,19 @@ export class StageRenderer extends StageCore {
 
   setPaused(flag) { this.paused = !!flag; }
 
+  // ---------------------------------------------------------------- font
+
+  /** The Font setting (fonts.js): the line, the Japanese line and the choice windows are lettered in it. */
+  setFont(key) {
+    const family = fontFamily(key);
+    if (family === this._family) return;
+    this._family = family;
+    this._fontKey = family ? key : 'original';
+    if (this.menu) this.menu.geom = null;   // the window is as wide as its widest text
+    const t = this.subtitleText;
+    if (t && t.main) this.showSubtitleText(t.main, t.secondary);
+  }
+
   // ---------------------------------------------------------------- subtitle
 
   /** The line's pre-rendered bitmap (textbmp). */
@@ -426,13 +442,43 @@ export class StageRenderer extends StageCore {
     this.setSubtitle(b ? { img: b.img, w: b.w, h: b.h } : null);
   }
 
-  /** The port's Japanese mode has no bitmap: the script text is drawn in the same place. */
+  /**
+   * A line drawn as text where its picture would be: the Japanese script text, and with a font other than the
+   * original's the English and Russian lines as well.
+   */
   showSubtitleText(main, secondary = '') {
     this._subToken++;
     this._subLoading = false;
     this.setSubtitle(null);
-    if (main) this.subtitleSeenH = LINE_BITMAP_H; // counts as a line bitmap for the face layout
-    this.subtitleText = { main: String(main || ''), secondary: String(secondary || '') };
+    const t = { main: String(main || ''), secondary: String(secondary || ''), lay: null };
+    if (t.main && this._family) t.lay = this._letterLine(t.main);
+    // it counts as a line picture for the faces above it: one of one row, or of two
+    if (t.main) this.subtitleSeenH = t.lay ? t.lay.seenH : LINE_BITMAP_H;
+    this.subtitleText = t;
+  }
+
+  /**
+   * A line in the Font setting's face, set as the game's pictures set it: white letters at the size the
+   * pictures show theirs, one row or two broken between words, and the row as high as a picture of one row
+   * or of two (44 or 65 px, shown 1.3 times as large). A line too long for two rows is set smaller.
+   */
+  _letterLine(text) {
+    const L = LINE_TEXT;
+    const ctx = this.ctx;
+    ctx.save();
+    let lay = null;
+    const from = JAPANESE.test(text) ? L.jaPx : L.px;
+    const weight = fontWeight(this._fontKey, text);
+    for (let px = from; px >= L.minPx; px--) {
+      ctx.font = `${weight} ${px}px ${this._family}`;
+      const rows = wrapWords(ctx, text, L.maxW);
+      // at the smallest size, what does not fit in two rows goes into the second, narrowed when drawn
+      const two = rows.length > 2 ? [rows[0], rows.slice(1).join(JAPANESE.test(text) ? '' : ' ')] : rows;
+      lay = { px, weight, pitch: L.pitch * px / L.px, rows: two, seenH: rows.length > 1 ? L.twoRowsH : LINE_BITMAP_H };
+      if (rows.length <= 2) break;
+    }
+    ctx.restore();
+    return lay;
   }
 
   clearSubtitle() {
@@ -539,27 +585,49 @@ export class StageRenderer extends StageCore {
   _menuGeometry(m) {
     const ctx = this.ctx;
     const n = m.items.length;
+    const family = this._family;
+    const C = MENU.cols;
+    const x = MENU.originX;
+    const textWeight = family ? fontWeight(this._fontKey, m.items.join('')) : 400;
     ctx.save();
-    ctx.font = MENU_FONT;
+    ctx.font = family ? `${textWeight} ${MENU_TEXT.px}px ${family}` : MENU_FONT;
     if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
     // the width of the widest text as the original makes it, before it is squeezed
     let widest = 0;
-    for (const s of m.items) {
-      const w = ctx.measureText(s).width * (MENU.cell / MENU.fontPx) - Math.max(0, [...s].length - 1);
-      widest = Math.max(widest, w);
+    let textPx = MENU_TEXT.px;
+    let textMaxW = 0;
+    if (!family) {
+      for (const s of m.items) {
+        widest = Math.max(widest, ctx.measureText(s).width * (MENU.cell / MENU.fontPx) - Math.max(0, [...s].length - 1));
+      }
+    } else {
+      // Text in the Font setting's face is not squeezed, so its width counts as that of a text that is, with
+      // a little room more since the window grows a little slower than its text. The window does not pass the
+      // right edge of the game window: a choice too long for it is set smaller, and at the smallest size
+      // narrowed to fit.
+      let measured = 0;
+      for (const s of m.items) measured = Math.max(measured, ctx.measureText(s).width);
+      const widestOf = (w) => (w + MENU_TEXT.pad) / MENU.squeeze;
+      const tilesOf = (w) => Math.max(0, Math.ceil(Math.round(widestOf(w)) / MENU.unit) - MENU.wideFrom);
+      const maxTiles = Math.floor((VIEW_W - MENU_TEXT.edge - x - (C.left.w + C.mid.w + C.right.w)) / C.tile.w);
+      while (textPx > MENU_TEXT.minPx && tilesOf(measured * textPx / MENU_TEXT.px) > maxTiles) textPx--;
+      const w = measured * textPx / MENU_TEXT.px;
+      widest = widestOf(w);
+      if (tilesOf(w) > maxTiles) {
+        widest = (MENU.wideFrom + maxTiles) * MENU.unit;
+        textMaxW = VIEW_W - MENU_TEXT.edge - (x + MENU.textLeft) - MENU_TEXT.pad;
+      }
     }
     ctx.restore();
     const units = Math.ceil(Math.round(widest) / MENU.unit);
     const tiles = Math.max(0, units - MENU.wideFrom);
-    const x = MENU.originX;
     const y = WIN_H - MENU.originUp - 2 * MENU.rowH - n * MENU.rowH;
     // the rows of text are 37 px apart, the last one a fixed distance above the window's bottom edge
     const base = Math.trunc((64 - 5 * n) / 2) + 8;
     const textTops = [];
     for (let i = 0; i < n; i++) textTops.push(WIN_H - MENU.originUp - base - 27 - MENU.pitch * (n - 1 - i));
-    const C = MENU.cols;
     return {
-      x, y, n, tiles,
+      x, y, n, tiles, textPx, textMaxW, textWeight,
       w: C.left.w + C.mid.w + tiles * C.tile.w + C.right.w,
       h: (n + 2) * MENU.rowH,
       textX: x + MENU.textLeft,
@@ -1166,14 +1234,25 @@ export class StageRenderer extends StageCore {
     ctx.fillStyle = '#fff';
     ctx.strokeStyle = 'rgba(0, 0, 0, 0.85)';
     ctx.lineJoin = 'round';
-    const put = (text, x, y, edgeW) => {
+    const put = (text, x, y, edgeW, maxW = 0) => {
       if (onPicture) {
         ctx.lineWidth = edgeW;
-        ctx.strokeText(text, x, y);
+        if (maxW) ctx.strokeText(text, x, y, maxW);
+        else ctx.strokeText(text, x, y);
       }
-      ctx.fillText(text, x, y);
+      if (maxW) ctx.fillText(text, x, y, maxW);
+      else ctx.fillText(text, x, y);
     };
-    if (t.main) {
+    if (t.main && t.lay) {
+      // in the box a picture of the line would fill: bottom edge 56 px above the bottom of the window, the
+      // rows in its middle
+      const { px, rows, pitch } = t.lay;
+      const boxH = t.lay.seenH * 1.3;
+      ctx.font = `${t.lay.weight} ${px}px ${this._family}`;
+      ctx.textBaseline = 'middle';
+      const mid = WIN_H - 56 - boxH / 2;
+      rows.forEach((row, i) => put(row, VIEW_W / 2, mid + (i - (rows.length - 1) / 2) * pitch, 5, LINE_TEXT.maxW));
+    } else if (t.main) {
       // same band as the bitmap: bottom edge 56 px above the bottom of the window
       ctx.font = SUB_FONT;
       ctx.textBaseline = 'bottom';
@@ -1181,7 +1260,7 @@ export class StageRenderer extends StageCore {
       lines.slice(0, 2).reverse().forEach((line, i) => put(line, VIEW_W / 2, WIN_H - 56 - i * 30, 5));
     }
     if (t.secondary) {
-      ctx.font = SUB_FONT_SMALL;
+      ctx.font = this._family ? `16px ${this._family}` : SUB_FONT_SMALL;
       ctx.textBaseline = 'top';
       ctx.globalAlpha = onPicture ? 1 : 0.8;
       put(wrapText(ctx, t.secondary, VIEW_W - 40)[0] || '', VIEW_W / 2, WIN_H - 50, 4);
@@ -1216,17 +1295,21 @@ export class StageRenderer extends StageCore {
       ctx.fillRect(g.x, g.y, g.w, g.h);
     }
 
-    ctx.font = MENU_FONT;
+    const family = this._family;
+    ctx.font = family ? `${g.textWeight} ${g.textPx}px ${family}` : MENU_FONT;
+    // a choice set smaller keeps the middle of its row
+    const drop = family ? -Math.round((MENU_TEXT.px - g.textPx) * 0.35) : 0;
     ctx.textBaseline = 'alphabetic';
     ctx.fillStyle = '#fff';
     const wide = MENU.cell / MENU.fontPx;
-    if ('letterSpacing' in ctx) ctx.letterSpacing = `${-1 / wide}px`;
+    if ('letterSpacing' in ctx) ctx.letterSpacing = family ? '0px' : `${-1 / wide}px`;
     for (let i = 0; i < n; i++) {
       const top = g.textTops[i];
       ctx.save();
-      ctx.translate(g.textX + 0.5, top + 0.5 + MENU.ascent);
-      ctx.scale(wide * MENU.squeeze, 1);
-      ctx.fillText(m.items[i], 0, 0);
+      ctx.translate(g.textX + 0.5, top + 0.5 + MENU.ascent + drop);
+      if (!family) ctx.scale(wide * MENU.squeeze, 1);
+      if (g.textMaxW) ctx.fillText(m.items[i], 0, 0, g.textMaxW);
+      else ctx.fillText(m.items[i], 0, 0);
       ctx.restore();
       // only the row under the pointer, or the chosen one, carries a bar; it is drawn after the row's own
       // text (sub_00413b00)
@@ -1263,7 +1346,35 @@ const LINE_DROP = 30;
 // The dark edge of a line's picture in the wide layout, in the picture's own pixels.
 const LINE_EDGE = { pad: 8, blur: 4, passes: 4 };
 const SUB_FONT = '26px "MS Gothic", "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif';
+// A line lettered in the Font setting's face, as large as the pictures' letters show: in a picture they are
+// 19 px from the top of an "h" to the line they stand on and 13 px for an "x", two rows 26 px apart, and the
+// picture is shown 1.3 times as large. A row is at most as wide as the window less 20 px each side. Japanese
+// stays at the size the port's Japanese line has always had.
+const LINE_TEXT = { px: 30, jaPx: 26, minPx: 18, pitch: 34, maxW: VIEW_W - 40, twoRowsH: 65 };
+// A choice in the Font setting's face: as high as the original's squeezed gothic looks, and not squeezed; a
+// long one is set as small as 17 px so that its window stays 16 px inside the game window.
+const MENU_TEXT = { px: 24, minPx: 17, pad: 10, edge: 16 };
 const SUB_FONT_SMALL = '16px "MS Gothic", "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif';
+
+/** Rows broken between words, as the line pictures break them; text without spaces (Japanese) by the letter. */
+function wrapWords(ctx, text, maxWidth) {
+  const s = String(text).trim();
+  if (!/\s/.test(s)) return wrapText(ctx, s, maxWidth);
+  const out = [];
+  let line = '';
+  for (const word of s.split(/\s+/)) {
+    const tried = line ? `${line} ${word}` : word;
+    if (line && ctx.measureText(tried).width > maxWidth) {
+      out.push(line);
+      line = word;
+    } else {
+      line = tried;
+    }
+  }
+  if (line) out.push(line);
+  // a word wider than a row is broken by the letter
+  return out.flatMap((row) => (ctx.measureText(row).width > maxWidth ? wrapText(ctx, row, maxWidth) : [row]));
+}
 
 function wrapText(ctx, text, maxWidth) {
   const out = [];
