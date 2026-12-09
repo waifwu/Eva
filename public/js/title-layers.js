@@ -188,6 +188,9 @@ export const BG03_NAMES = [
   'c262', 'ca08', 'cb04', 'cc08', 'cf007', 'c153m', 'cf001', 'c140',
 ];
 
+// Frames (of 14 ms) before the title asks for another picture when one did not come: about three seconds.
+const RETRY_FRAMES = 215;
+
 /**
  * bg03: the framed picture in the middle of the title screen with the copyright line under it. It changes
  * every 360 frames to the next picture of its list that the player has seen (sub_0040b5f0, sub_0040b8a0,
@@ -205,6 +208,7 @@ export class Bg03 {
     this.stopped = false;                 // nothing of the list has been seen: the first picture stays
     this.copy = null;                     // the copyright line
     this.next = null;                     // { pic } while the next picture is being fetched
+    this.retry = 0;                       // frames to wait before asking again, after a picture did not come
   }
 
   /** The next name of the list the album has (sub_0040b5f0). */
@@ -226,6 +230,7 @@ export class Bg03 {
     this.quads[1].reset();
     this.copy = copy;
     this.next = null;
+    this.retry = 0;
     this.state = 3;
     this.timer = -50;
   }
@@ -242,7 +247,18 @@ export class Bg03 {
     for (const q of this.quads) { q.release(); q.reset(); }
     this.copy = null;
     this.next = null;
+    this.retry = 0;
     this.state = 0;
+  }
+
+  /**
+   * The port's: the picture asked for with `holder` did not come (a request that failed). The picture shown
+   * stays, and the next of the list is asked for after a pause, so that the title goes on changing.
+   */
+  missed(holder) {
+    if (this.next !== holder) return;
+    this.next = null;
+    this.retry = RETRY_FRAMES;
   }
 
   /** The next picture comes in underneath, the old one fades away over it at 2 a frame. */
@@ -275,7 +291,8 @@ export class Bg03 {
       return;
     }
     if (this.stopped) return;
-    if (!this.next && this.timer >= this.period - 60) {
+    if (this.retry > 0) this.retry--;
+    if (!this.next && this.retry === 0 && this.timer >= this.period - 60) {
       this.next = { pic: null };
       if (wantNext) wantNext(this.next);
     }

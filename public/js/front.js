@@ -448,6 +448,13 @@ export class FrontPage {
     logoSe.addEventListener('error', noLogo);
     this.logos = [logo, logoSe];
     this._noLogo = noLogo;
+    // pictures that come after all (asked for again, or in another language) take the type's place again
+    const hasLogo = () => {
+      if (this.logos.every((img) => img.complete && img.naturalWidth > 0)) title.classList.remove('no-logo');
+    };
+    logo.addEventListener('load', hasLogo);
+    logoSe.addEventListener('load', hasLogo);
+    this._hasLogo = hasLogo;
     this._logoUrls = new Map();
     this._logoToken = 0;
 
@@ -637,22 +644,43 @@ export class FrontPage {
    * The title's two pictures in `lang`: the game's own in Japanese, lettered anew in English and Russian
    * (title-logo.js), as the title screen shows them. Until they are ready the pictures shown stay.
    */
-  async _letterLogos(lang) {
+  async _letterLogos(lang, tries = 0) {
     const token = ++this._logoToken;
     const srcs = await Promise.all(this.logos.map((img) => this._logoSrc(img.dataset.pic, lang)));
     if (token !== this._logoToken) return;
-    if (srcs.some((src) => !src)) { this._noLogo(); return; }
+    if (srcs.some((src) => !src)) {
+      this._noLogo();
+      // one that did not come this time (not one the copy does not have) is asked for again: after 2 s,
+      // then 4, 8, 16 and 32, while the page is still up in this language
+      if (srcs.some((src) => src === undefined) && tries < 5) {
+        setTimeout(() => {
+          if (token === this._logoToken && !this.root.hidden) this._letterLogos(lang, tries + 1);
+        }, 2000 * 2 ** tries);
+      }
+      return;
+    }
     this.logos.forEach((img, i) => { if (img.getAttribute('src') !== srcs[i]) img.src = srcs[i]; });
+    this._hasLogo();
   }
 
+  /**
+   * The address of the title picture `name` in `lang`: null when there is none to have (no copy of the game),
+   * undefined when it did not come this time, which is not kept, so that the next to ask fetches it again.
+   */
   _logoSrc(name, lang) {
     const url = at(`/api/img/${name}?arc=bg02`);
     if (lang === 'ja') return Promise.resolve(url);
     const key = `${name}#${lang}`;
     if (!this._logoUrls.has(key)) {
-      this._logoUrls.set(key, (async () => {
-        const res = await fetch(url);
-        if (!res.ok) return null;
+      const made = (async () => {
+        let res;
+        try {
+          res = await fetch(url);
+        } catch {
+          return undefined;   // the request itself failed
+        }
+        // a server in trouble, or one asking to be asked later, may have it the next time
+        if (!res.ok) return res.status >= 500 || res.status === 408 || res.status === 429 ? undefined : null;
         const pic = await letter(name.toLowerCase(), await createImageBitmap(await res.blob()), lang);
         const c = document.createElement('canvas');
         c.width = pic.width;
@@ -660,7 +688,9 @@ export class FrontPage {
         c.getContext('2d').drawImage(pic, 0, 0);
         const blob = await new Promise((done) => c.toBlob(done, 'image/png'));
         return blob ? URL.createObjectURL(blob) : null;
-      })().catch(() => null));
+      })().catch(() => null);
+      this._logoUrls.set(key, made);
+      made.then((src) => { if (src === undefined && this._logoUrls.get(key) === made) this._logoUrls.delete(key); });
     }
     return this._logoUrls.get(key);
   }

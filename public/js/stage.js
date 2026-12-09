@@ -213,7 +213,11 @@ export class StageRenderer extends StageCore {
   _fetchCmndAtlas(c) {
     const lang = this.lang; // L pressed again before it is ready: the last language counts
     this._fetchBitmap('/api/img/cmnd1?arc=frame').then((b) => {
-      if (this.cmnd === c && this.lang === lang) c.atlas = b ? b.img : c.atlas || null;
+      if (this.cmnd !== c || this.lang !== lang) return;
+      if (b) { c.atlas = b.img; return; }
+      // It did not come. A menu that has a picture keeps it; one with none asks again a second later, when
+      // _paintCmnd finds it not asked for.
+      if (!c.atlas) setTimeout(() => { if (this.cmnd === c && !c.atlas) c.atlas = undefined; }, 1000);
     });
   }
 
@@ -931,7 +935,8 @@ export class StageRenderer extends StageCore {
     const buttons = {};
     for (const k of keys) buttons[k] = { seq: 'idle', t: 0 };
     return new Promise((resolve) => {
-      this.cmnd = { think, keys, buttons, hover: null, armed: true, pressed: null, resolve, atlas: old ? old.atlas : undefined };
+      // the picture goes on to the new menu; one still on its way, or that did not come, is asked for anew
+      this.cmnd = { think, keys, buttons, hover: null, armed: true, pressed: null, resolve, atlas: old && old.atlas ? old.atlas : undefined };
     });
   }
 

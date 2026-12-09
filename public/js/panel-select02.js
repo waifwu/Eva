@@ -65,6 +65,8 @@ export class Select02 {
     this.cur = null;             // the open menu
     this._glows = new Map();     // drawn glows, by size and kind
     this._measure = document.createElement('canvas').getContext('2d');
+    this._opens = 0;             // bumped by abort(): an open that was waiting for the picture is dropped
+    this._artAt = 0;             // when the picture may next be asked for again (paint)
     this._wantArt();
   }
 
@@ -118,7 +120,10 @@ export class Select02 {
    */
   async open(labels, { cancel = false, now = null, gauges = null } = {}) {
     this.abort();
+    const ticket = this._opens;
     await this._wantArt();
+    // dropped while its picture was coming: it stays unanswered, as a menu dropped once open does
+    if (ticket !== this._opens) return new Promise(() => {});
     const source = labels.slice(0, 40).map((s) => String(s ?? ''));
     const items = source.map((s) => menuLabel(s, this.host.lang));
     return new Promise((resolve) => {
@@ -144,7 +149,10 @@ export class Select02 {
     m.lay = null;
   }
 
-  abort() { this.cur = null; }
+  abort() {
+    this._opens++;
+    this.cur = null;
+  }
 
   // ---------------------------------------------------------------- layout
 
@@ -267,6 +275,7 @@ export class Select02 {
   pointerDown(button) {
     const m = this.cur;
     if (!m) return false;
+    if (!this.art) return true;   // nothing is drawn yet: a press picks nothing
     if (m.blink < 0 && !m.click) {
       const at = button === 0 && m.gauges ? this._hoverAt(m) : -1;
       if (at >= 0 && m.gauges[at]) {
@@ -291,7 +300,7 @@ export class Select02 {
   /** True when a press where the pointer is takes a gauge, which a drag then goes on setting. */
   holdsAt() {
     const m = this.cur;
-    if (!m || !m.gauges || m.blink >= 0 || m.click) return false;
+    if (!m || !this.art || !m.gauges || m.blink >= 0 || m.click) return false;
     const at = this._hoverAt(m);
     if (at < 0 || !m.gauges[at]) return false;
     const g = this._gaugeRect(m, at);
@@ -409,7 +418,16 @@ export class Select02 {
 
   paint(ctx) {
     const m = this.cur;
-    if (!m || !this.art) return;
+    if (!m) return;
+    if (!this.art) {
+      // the menu's picture did not come: it is asked for again, once a second, for as long as a menu is up
+      const t = performance.now();
+      if (t >= this._artAt) {
+        this._artAt = t + 1000;
+        this._wantArt();
+      }
+      return;
+    }
     const n = m.items.length;
     ctx.save();
     ctx.globalAlpha = 1;

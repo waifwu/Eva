@@ -298,6 +298,7 @@ export class AlbumPanel {
     this.panelBase = null;       // album1 with the twelve windows made 170/255
     this.panelArt = null;        // panelBase with this page's digits written in
     this.sheet = null;           // this page's thumbnails, alpha 170/255
+    this._sheetAgain = null;     // { at, wait, gen, outer } when the sheet did not come: paint asks again
     this._artLoading = null;
     this._gen = 0;               // bumped to forget page and preview loads still on their way
     this._artGen = 0;            // the same for the panel pictures
@@ -567,11 +568,24 @@ export class AlbumPanel {
     }
     // the original copies the sheet in the same frame; here the thumbnails wait for it
     this.sheet = null;
-    Promise.resolve(this.host.loadArt(`album${page + 1}`)).then((img) => {
-      if (gen !== this._pageGen || outer !== this._gen) return;
-      this.sheet = img ? this._bakeSheet(img) : null;
-    }).catch(() => {});
+    this._askSheet(1000);
     this._buildCaptions(gen, outer);
+  }
+
+  /**
+   * Asks for the loaded page's thumbnail sheet. One that does not come is asked for again from paint, after
+   * `wait` ms and then at twice that each time (eight seconds at most), while the page is still the one shown.
+   */
+  _askSheet(wait) {
+    const page = this.loadedPage;
+    const gen = this._pageGen;
+    const outer = this._gen;
+    this._sheetAgain = null;
+    Promise.resolve().then(() => this.host.loadArt(`album${page + 1}`)).catch(() => null).then((img) => {
+      if (gen !== this._pageGen || outer !== this._gen) return;
+      if (img) this.sheet = this._bakeSheet(img);
+      else this._sheetAgain = { at: performance.now() + wait, wait: Math.min(wait * 2, 8000), gen, outer };
+    }).catch(() => {});
   }
 
   // ---------------------------------------------------------------- captions
@@ -1213,6 +1227,11 @@ export class AlbumPanel {
       button(CTL_NEXT, ALBUM.next);
       if (host.finger) button(CTL_CLOSE, ALBUM.close, ALBUM.closeFinger.scale, ALBUM.closeFinger.dx);
       else button(CTL_CLOSE, ALBUM.close);
+    }
+    const again = this._sheetAgain;
+    if (again && !this.sheet && performance.now() >= again.at) {
+      if (again.gen === this._pageGen && again.outer === this._gen) this._askSheet(again.wait);
+      else this._sheetAgain = null;
     }
     if (this.sheet) {
       for (let i = 0; i < PER_PAGE; i++) {

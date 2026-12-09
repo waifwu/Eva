@@ -64,6 +64,9 @@ export function eventScale(name, arc) {
   return EVENT_BIG.has(key) ? 1.107 : 1;
 }
 
+// What a load that has been overtaken by another stops with (importState).
+const STALE = Symbol('overtaken');
+
 /** One textured quad with the engine's per-frame fade state (+0x150 mode, +0x154 alpha, +0x158 step). */
 export class Quad {
   constructor() {
@@ -237,6 +240,9 @@ export class StageCore {
   }
 
   _initLayers() {
+    // A command that was waiting for its picture when the layers were made anew (a load, a jump to another
+    // scene, the return to the title) finds another number here when the picture comes, and does nothing.
+    this._gen = (this._gen || 0) + 1;
     this.bg = new PicLayer();
     this.bg02 = Array.from({ length: 10 }, () => new PicLayer());
     this.fx = Array.from({ length: 10 }, () => new LayerFx('bg02'));
@@ -304,18 +310,24 @@ export class StageCore {
 
   /** %s NAME, bg.open, bg.load: hard cut on the background layer. */
   async bgOpen(name) {
+    const gen = this._gen;
     const pic = await this._pic(name);
+    if (gen !== this._gen) return false;
     if (pic) this.bg.open(pic);
     return !!pic;
   }
 
   async bgOverlap(name, step = FADE_STEP) {
+    const gen = this._gen;
     const pic = await this._pic(name);
+    if (gen !== this._gen) return;
     if (pic) this.bg.overlap(pic, Math.max(1, step | 0));
   }
 
   async bgFadeIn(name) {
+    const gen = this._gen;
     const pic = await this._pic(name);
+    if (gen !== this._gen) return;
     if (pic) this.bg.fadeIn(pic);
   }
 
@@ -335,9 +347,11 @@ export class StageCore {
    * The layer is the one that was current when the command was given, also when the picture arrives later.
    */
   async bg02Open(name, { keepSpin = false } = {}) {
+    const gen = this._gen;
     const layer = this._b2;
     const fx = this._fx;
     const pic = await this._pic(name);
+    if (gen !== this._gen) return false;
     if (pic) {
       fx.onLoad(!layer.cur.pic);
       layer.open(pic);
@@ -347,19 +361,21 @@ export class StageCore {
   }
 
   async bg02Overlap(name, step = FADE_STEP) {
+    const gen = this._gen;
     const layer = this._b2;
     const fx = this._fx;
     const pic = await this._pic(name);
-    if (!pic) return;
+    if (!pic || gen !== this._gen) return;
     fx.onLoad(!layer.cur.pic);
     layer.overlap(pic, Math.max(1, step | 0));
   }
 
   async bg02FadeIn(name) {
+    const gen = this._gen;
     const layer = this._b2;
     const fx = this._fx;
     const pic = await this._pic(name);
-    if (!pic) return;
+    if (!pic || gen !== this._gen) return;
     fx.onLoad(!layer.cur.pic);
     layer.fadeIn(pic);
   }
@@ -413,9 +429,11 @@ export class StageCore {
 
   /** bg03.open: the title's picture, from the 740-wide set with the soft-edged mask, and the copyright line. */
   async bg03Open() {
+    const gen = this._gen;
     const b = this.bg03;
     const name = b.pick((n) => this.albumSeen(n));
     const [pic, copy] = await Promise.all([this._bg03Pic(name), this._pic('BG02COPY', { arc: 'bg02' })]);
+    if (gen !== this._gen) return;   // the title was left meanwhile: its picture stays let go
     if (copy) copy.scale = 1;
     b.open(pic, copy);
   }
@@ -438,7 +456,9 @@ export class StageCore {
       this.bg03.release();
       this.bg03.fx.reset();
     } else if (n === 8) {
+      const gen = this._gen;
       const pics = await Promise.all(LOGO_NAMES.map((name) => this._pic(name, { arc: 'bg02' })));
+      if (gen !== this._gen) return;
       for (const p of pics) if (p) p.scale = 1;
       this.logo.start(pics);
     } else if (n === 9) {
@@ -474,13 +494,16 @@ export class StageCore {
   async eventOpen(name) {
     const clean = String(name || '').trim();
     if (!clean) return;
+    const gen = this._gen;
     const pic = await this.loader('img', clean, {});
+    if (gen !== this._gen) return;
     const ev = this.event;
     ev.visible = true;
     if (!pic) { this.note('missing-picture', clean); return; }
     pic.scale = eventScale(clean, pic.arc);
     if (!ev.frame.pic) {
       const fr = await this.loader('img', 'frmeve1', { arc: 'frame' });
+      if (gen !== this._gen) return;
       if (fr) { fr.scale = K740; ev.frame.pic = fr; }
     }
     ev.name = clean;
@@ -528,7 +551,9 @@ export class StageCore {
    */
   async _facePicture(s, image) {
     const clean = String(image || '').trim();
+    const gen = this._gen;
     const pic = clean ? await this.loader('face', clean) : null;
+    if (gen !== this._gen) return null;
     if (pic) return { clean, pic };
     if (clean) this.note('missing-face', clean);
     const f = this.faces[s];
@@ -544,10 +569,12 @@ export class StageCore {
   async faceShow(slot, image, mode) {
     const s = Number(slot);
     if (!(s >= 0 && s <= 3)) return;
+    const gen = this._gen;
     const got = await this._facePicture(s, image);
     if (!got) return;
     const m = mode === 2 ? 2 : 1;
     const frame = await this.loader('img', m === 2 ? 'frmface2' : 'frmface1', { arc: 'frame' });
+    if (gen !== this._gen) return;
     const f = this.faces[s];
     if (f) {
       // already open: it changes where it stands
@@ -566,9 +593,10 @@ export class StageCore {
   async faceExpr(slot, image) {
     const s = Number(slot);
     if (!(s >= 0 && s <= 3)) return;
+    const gen = this._gen;
     const got = await this._facePicture(s, image);
     const f = this.faces[s];
-    if (!got || !f) return;
+    if (!got || !f || gen !== this._gen) return;
     f.pic = got.pic;
     f.name = got.clean;
     if (f.mode === 2) {
@@ -734,7 +762,9 @@ export class StageCore {
 
   /** %selSpeed.Create / %selCreate: appends one picture; nothing is shown yet (0x425ea7). */
   async selCreate(name) {
+    const gen = this._gen;
     const pic = await this._pic(name);
+    if (gen !== this._gen) return;
     const s = this.sel;
     s.pics.push(pic);
     s.scroll.active = false;
@@ -1001,7 +1031,9 @@ export class StageCore {
     } else if (kind === 'PAINT') {
       if (sp.pendingAnd) { extra = { mask: sp.pendingAnd }; sp.pendingAnd = null; } else additive = true;
     }
+    const gen = this._gen;
     const pic = clean ? await this.loader('img', clean, extra) : null;
+    if (gen !== this._gen) return;
     if (!pic) this.note('missing-picture', clean);
     if (pic) sp.scale = archiveScale(pic.arc);
     sp.layers.push({ pic, x: 0, y: 0, visible: true, additive, orbit: null, kind });
@@ -1304,7 +1336,9 @@ export class StageCore {
   async filmLoad(name, { add = false } = {}) {
     const clean = String(name || '').trim();
     if (!clean) return;
+    const gen = this._gen;
     const zdf = await this.loader('film', clean, {});
+    if (gen !== this._gen) return;
     const f = this.film;
     f.count = 0;
     f.budget = 0;
@@ -1567,11 +1601,14 @@ export class StageCore {
     this._placePendingFaces();
   }
 
-  /** Fetches the picture the title changes to next. */
+  /** Fetches the picture the title changes to next; one that does not come is passed over (Bg03.missed). */
   _bg03Next(holder) {
     const name = this.bg03.pick((n) => this.albumSeen(n));
     if (this.bg03.stopped) return;
-    this._bg03Pic(name).then((pic) => { holder.pic = pic; });
+    this._bg03Pic(name).catch(() => null).then((pic) => {
+      if (pic) holder.pic = pic;
+      else this.bg03.missed(holder);
+    });
   }
 
   /** Whether an opaque bg02 layer is hiding the picture area (used by the walker's reports). */
@@ -1590,7 +1627,8 @@ export class StageCore {
       bg02: this.bg02.map((l) => l.save()),
       bg02Cur: this.bg02Cur,
       coverHidden: this.coverHidden,
-      event: ev.visible && ev.name ? { name: ev.name } : null,
+      // an inset that is closing is gone a few frames later: it is saved as closed, not as it was shown
+      event: ev.visible && ev.name && ev.frame.mode !== 2 ? { name: ev.name } : null,
       faceFormation: this.faceFormation,
       subSeenH: this.subtitleSeenH,
       faces: this.faces.map((x) => (x ? { name: x.name, mode: x.mode } : null)),
@@ -1676,14 +1714,31 @@ export class StageCore {
     this.clearColor = [0, 0, 0];
     this.coverHidden = false;
     if (!st) return;
-    if (st.v !== 3) return this._importOld(st);
+    // A load or a reset that begins while this one's pictures are coming in takes the stage over: this one
+    // stops at its next picture and leaves alone what the other has put there.
+    const gen = this._gen;
+    const live = async (p) => {
+      const v = await p;
+      if (gen !== this._gen) throw STALE;
+      return v;
+    };
+    try {
+      if (st.v !== 3) await this._importOld(st, live);
+      else await this._importNow(st, live);
+    } catch (e) {
+      if (e !== STALE) throw e;
+    }
+  }
+
+  /** A save of this version, put on the stage importState has cleared; `live` stops it once it is overtaken. */
+  async _importNow(st, live) {
     this._warm(st);
 
-    await this._restoreQuad(this.bg.cur, st.bg?.cur);
-    await this._restoreQuad(this.bg.old, st.bg?.old);
+    await live(this._restoreQuad(this.bg.cur, st.bg?.cur));
+    await live(this._restoreQuad(this.bg.old, st.bg?.old));
     for (let i = 0; i < 10; i++) {
-      await this._restoreQuad(this.bg02[i].cur, st.bg02?.[i]?.cur);
-      await this._restoreQuad(this.bg02[i].old, st.bg02?.[i]?.old);
+      await live(this._restoreQuad(this.bg02[i].cur, st.bg02?.[i]?.cur));
+      await live(this._restoreQuad(this.bg02[i].old, st.bg02?.[i]?.old));
     }
     this.bg02Cur = Math.max(0, Math.min(9, st.bg02Cur | 0));
     this.coverHidden = !!st.coverHidden;
@@ -1693,7 +1748,7 @@ export class StageCore {
 
     const ss = st.sel;
     if (ss && Array.isArray(ss.names)) {
-      for (const n of ss.names) this.sel.pics.push(n ? await this._pic(n) : null);
+      for (const n of ss.names) this.sel.pics.push(n ? await live(this._pic(n)) : null);
       this.sel.lastNumber = ss.lastNumber | 0;
       Object.assign(this.sel.P, ss.P || {});
       Object.assign(this.sel.scroll, ss.scroll || {});
@@ -1711,7 +1766,7 @@ export class StageCore {
         pendingAnd: sp.pendingAnd || null, scale: Number(sp.scale) || 1,
       });
       for (const l of sp.layers) {
-        const pic = l.name ? await this.loader('img', l.name, l.mask ? { mask: l.mask } : {}) : null;
+        const pic = l.name ? await live(this.loader('img', l.name, l.mask ? { mask: l.mask } : {})) : null;
         t.layers.push({ pic, x: l.x || 0, y: l.y || 0, visible: l.visible !== false, additive: !!l.additive, orbit: l.orbit ? { ...l.orbit } : null, kind: l.kind });
       }
       t.cells = (sp.cells || []).map((c) => ({ ...this._newCell(), ...c }));
@@ -1724,7 +1779,7 @@ export class StageCore {
       for (const sl of fm.layers) {
         let first = true;
         for (const n of sl.names || []) {
-          await this.filmLoad(n, { add: first && f.layers.length > 0 });
+          await live(this.filmLoad(n, { add: first && f.layers.length > 0 }));
           first = false;
         }
         const L = f.layers[f.layers.length - 1];
@@ -1756,13 +1811,13 @@ export class StageCore {
     }
 
     if (st.event?.name) {
-      await this.eventOpen(st.event.name);
+      await live(this.eventOpen(st.event.name));
       this.event.quad.reset();
     }
     if (Array.isArray(st.faces)) {
       for (let i = 0; i < 4; i++) {
         const f = st.faces[i];
-        if (f?.name) await this.faceShow(i, f.name, f.mode);
+        if (f?.name) await live(this.faceShow(i, f.name, f.mode));
       }
     }
   }
@@ -1772,22 +1827,22 @@ export class StageCore {
    * sprite or film that was in mid-animation is not converted (its numbers were in other units) and is
    * rebuilt by the script as it goes on.
    */
-  async _importOld(st) {
+  async _importOld(st, live) {
     this.bg02Cur = 4; // the layer the scenes use as their curtain
     if (st.faceFormation) this.faceFormation = st.faceFormation | 0;
     this.subtitleSeenH = LINE_BITMAP_H;
     if (st.bgName) {
       if (st.bgName === 'black') this.bgSolid('black');
-      else await this.bgOpen(st.bgName);
+      else await live(this.bgOpen(st.bgName));
     }
     const ss = st.selSpeed;
     if (ss && Array.isArray(ss.names) && ss.names.length) {
-      for (const n of ss.names) this.sel.pics.push(n ? await this._pic(n) : null);
+      for (const n of ss.names) this.sel.pics.push(n ? await live(this._pic(n)) : null);
       const idx = Number(ss.activeIdx);
       if (idx >= 0 && this.sel.pics[idx]) this.selDraw(idx);
     }
     if (st.eventName) {
-      await this.eventOpen(st.eventName);
+      await live(this.eventOpen(st.eventName));
       this.event.quad.reset();
     }
     if (st.fade && st.fade.opacity > 0) {
@@ -1797,7 +1852,7 @@ export class StageCore {
     if (st.faces) {
       for (let i = 0; i < 4; i++) {
         const f = st.faces[i];
-        if (f && f.portrait) await this.faceShow(i, f.portrait, f.isComms ? 2 : 1);
+        if (f && f.portrait) await live(this.faceShow(i, f.portrait, f.isComms ? 2 : 1));
       }
     }
   }

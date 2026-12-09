@@ -975,8 +975,11 @@ export class PausePanel {
     const have = this._lines.get(url);
     if (have !== undefined) return have;
     this._lines.set(url, null);
-    Promise.resolve(this.host.loadLine(url)).then((img) => {
-      if (this._lines.has(url)) this._lines.set(url, img ? inkBox(img) : null);
+    Promise.resolve().then(() => this.host.loadLine(url)).catch(() => null).then((img) => {
+      if (this._lines.get(url) !== null) return;   // the log was closed meanwhile
+      if (img) { this._lines.set(url, inkBox(img)); return; }
+      // it did not come: forgotten after two seconds, so that the log asks again if the line is still shown
+      setTimeout(() => { if (this._lines.get(url) === null) this._lines.delete(url); }, 2000);
     }).catch(() => {});
     return null;
   }
@@ -1011,8 +1014,11 @@ export class PausePanel {
     const p = (async () => {
       const load = (name) => Promise.resolve().then(() => this.host.loadArt(name)).catch(() => null);
       const [p1, p2, sel] = await Promise.all([load('savpnl1'), load('savpnl2'), load('select1')]);
+      // a load that relang() has put another in place of leaves that one alone, and gives what it gives
+      if (this._artP !== p) return this._artP;
       if (!p2 || !sel) { this._artP = null; return null; }
       if (document.fonts && document.fonts.load) await document.fonts.load(`700 20px ${SERIF}`).catch(() => {});
+      if (this._artP !== p) return this._artP;
       const chassis = this._makeChassis(p2);
       this._art = { p1, sel, chassis, tab: this._makeTab(chassis), grid: this._makeGrid(), stripes: this._makeStripes() };
       return this._art;
