@@ -30,6 +30,8 @@ const MAX_STEPS_PER_PAINT = 18;  // a quarter of a second of catching up, then t
 // of the usual 1024 x 554 ones, faces and lines
 const DECODED_BUDGET = 512 * 2 ** 20;
 const bitmapBytes = (b) => b.w * b.h * 4;
+/** A fetch answered with this status may be answered properly the next time (a 404 will not be). */
+const passingStatus = (status) => status >= 500 || status === 408 || status === 429;
 const filmBytes = (f) => f.frames.reduce((n, fr) => n + (fr ? fr.width * fr.height * 4 : 0), 0);
 
 // A face's position is the top-left corner of its picture; its frame is drawn this far up and to the left
@@ -242,10 +244,14 @@ export class StageRenderer extends StageCore {
     const key = this._bitmapKey(url, mask);
     let p = this._decoded.get(key);
     if (p) return p;
+    let passing = false; // it failed in a way that may not happen again: no answer, a server's error, a bad download
     p = (async () => {
       try {
         const res = await fetch(at(url));
-        if (!res.ok) return null;
+        if (!res.ok) {
+          passing = passingStatus(res.status);
+          return null;
+        }
         const arc = archiveOf(res);
         // straight alpha, so that the same picture can be a WebGL texture
         let img = await createImageBitmap(await res.blob(), { premultiplyAlpha: 'none' });
@@ -253,10 +259,15 @@ export class StageRenderer extends StageCore {
         if (lettered) img = await letter(name, img, lang);
         return { img, w: img.width, h: img.height, arc };
       } catch {
+        passing = true;
         return null;
       }
     })();
-    return this._decoded.set(key, p, bitmapBytes);
+    this._decoded.set(key, p, bitmapBytes);
+    // A picture that is not there stays known as missing. One that only failed to come is not kept, so
+    // whoever wants it next asks again: the scene, a choice window, a panel.
+    p.then((v) => { if (!v && passing && this._decoded.peek(key) === p) this._decoded.delete(key); });
+    return p;
   }
 
   /** The loader stage-core asks for pictures. Each call returns its own object: the core sets `scale` on it. */
@@ -313,10 +324,14 @@ export class StageRenderer extends StageCore {
     const key = this._filmKey(name);
     let p = this._decoded.get(key);
     if (!p) {
+      let passing = false; // as for a picture
       p = (async () => {
         try {
           const res = await fetch(at(`/api/zdf/${encodeURIComponent(name)}/meta?set=${set}`));
-          if (!res.ok) return null;
+          if (!res.ok) {
+            passing = passingStatus(res.status);
+            return null;
+          }
           const m = await res.json();
           const frames = await Promise.all(Array.from({ length: m.numFrames }, async (_, i) => {
             const b = await this._fetchFrame(`/api/zdf/${encodeURIComponent(name)}/frame/${i}?set=${set}`);
@@ -324,10 +339,18 @@ export class StageRenderer extends StageCore {
           }));
           return { key: name.toLowerCase(), name, w: m.width, h: m.height, xo: m.xo, yo: m.yo, arc: m.archive, numFrames: m.numFrames, frames };
         } catch {
+          passing = true;
           return null;
         }
       })();
       this._decoded.set(key, p, filmBytes);
+      // A film that did not come, or came with frames missing, is not kept. Whoever asked gets what came
+      // (it plays past a missing frame); the next to ask fetches it again, and the frames that did come
+      // are in the browser's own cache by then.
+      p.then((f) => {
+        const holes = !!f && f.frames.some((fr) => !fr);
+        if ((holes || (!f && passing)) && this._decoded.peek(key) === p) this._decoded.delete(key);
+      });
     }
     return p.then((f) => (f ? { ...f } : null));
   }
@@ -1054,7 +1077,12 @@ export class StageRenderer extends StageCore {
       n++;
     }
     if (n === MAX_STEPS_PER_PAINT) this._acc = 0;
-    this._paint(now);
+    // What is drawn changes with a step. A screen that refreshes more often than the 14 ms steps come
+    // (90 Hz, 120 Hz) would be given the same picture again in between: those frames are left as they are.
+    if (n > 0 || !this._painted) {
+      this._painted = true;
+      this._paint(now);
+    }
   }
 
   // ---------------------------------------------------------------- painting
@@ -1425,16 +1453,32 @@ export class StageRenderer extends StageCore {
       // same band as the bitmap: bottom edge 56 px above the bottom of the window
       ctx.font = SUB_FONT;
       ctx.textBaseline = 'bottom';
-      const lines = wrapText(ctx, t.main, VIEW_W - 40);
+      const lines = this._rowsOf(ctx, t, 'main');
       lines.slice(0, 2).reverse().forEach((line, i) => put(line, VIEW_W / 2, WIN_H - 56 - i * 30, 5));
     }
     if (t.secondary) {
       ctx.font = this._family ? `16px ${this._family}` : SUB_FONT_SMALL;
       ctx.textBaseline = 'top';
       ctx.globalAlpha = onPicture ? 1 : 0.8;
-      put(wrapText(ctx, t.secondary, VIEW_W - 40)[0] || '', VIEW_W / 2, WIN_H - 50, 4);
+      put(this._rowsOf(ctx, t, 'secondary')[0] || '', VIEW_W / 2, WIN_H - 50, 4);
     }
     ctx.restore();
+  }
+
+  /**
+   * The rows of the line's text `t[which]` in the font `ctx` is set to. Breaking a line measures it letter
+   * by letter, so it is done once for a text and a font and kept with the text, not done on every frame;
+   * a web font that has come in since changes the widths, and the rows are broken anew.
+   */
+  _rowsOf(ctx, t, which) {
+    const key = `${fontsLoaded}|${ctx.font}`;
+    const kept = t.rows || (t.rows = {});
+    let r = kept[which];
+    if (!r || r.key !== key || r.text !== t[which]) {
+      r = { key, text: t[which], rows: wrapText(ctx, t[which], VIEW_W - 40) };
+      kept[which] = r;
+    }
+    return r.rows;
   }
 
   _paintMenu(ctx) {
@@ -1507,6 +1551,11 @@ if (typeof FontFace !== 'undefined' && typeof document !== 'undefined' && docume
   cyrillic.load().then((face) => document.fonts.add(face)).catch(() => {});
 }
 const JP_FONT = '"MS Gothic", "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif';
+// How many times web fonts have come in: text measured before then was measured in another face.
+let fontsLoaded = 0;
+if (typeof document !== 'undefined' && document.fonts && document.fonts.addEventListener) {
+  document.fonts.addEventListener('loadingdone', () => { fontsLoaded++; });
+}
 // Rows the line and the faces stand lower by in the wide layout: the line's bottom edge is then 26 rows
 // above the picture's, and a second line under it (the Japanese one) still ends on the picture.
 const LINE_DROP = 30;

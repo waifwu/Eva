@@ -1637,6 +1637,36 @@ export class StageCore {
     q.step = st.step | 0;
   }
 
+  /**
+   * Asks for everything a saved stage shows, all at once. importState then builds the stage in its own
+   * order and finds each picture fetched or on its way; asked for one after another, as it builds, they
+   * took as long as all of them added together.
+   */
+  _warm(st) {
+    const list = (v) => (Array.isArray(v) ? v : []);
+    const ask = (kind, name, extra = {}) => {
+      const clean = typeof name === 'string' ? name.trim() : '';
+      if (!clean || clean.startsWith('solid:')) return;
+      Promise.resolve().then(() => this.loader(kind, clean, extra)).catch(() => {});
+    };
+    for (const pair of [st.bg, ...list(st.bg02)]) {
+      ask('img', pair?.cur?.name);
+      ask('img', pair?.old?.name);
+    }
+    for (const n of list(st.sel?.names)) ask('img', n);
+    for (const l of list(st.sprite?.layers)) ask('img', l?.name, l?.mask ? { mask: l.mask } : {});
+    for (const sl of list(st.film?.layers)) for (const n of list(sl?.names)) ask('film', n);
+    if (st.event?.name) {
+      ask('img', st.event.name);
+      ask('img', 'frmeve1', { arc: 'frame' });
+    }
+    for (const f of list(st.faces)) {
+      if (!f?.name) continue;
+      ask('face', f.name);
+      ask('img', f.mode === 2 ? 'frmface2' : 'frmface1', { arc: 'frame' });
+    }
+  }
+
   async importState(st) {
     this.releaseWaits();
     this._initLayers();
@@ -1647,6 +1677,7 @@ export class StageCore {
     this.coverHidden = false;
     if (!st) return;
     if (st.v !== 3) return this._importOld(st);
+    this._warm(st);
 
     await this._restoreQuad(this.bg.cur, st.bg?.cur);
     await this._restoreQuad(this.bg.old, st.bg?.old);

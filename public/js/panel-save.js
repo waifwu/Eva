@@ -645,7 +645,11 @@ export class SavePanel {
       const load = (name) => Promise.resolve().then(() => this.host.loadArt(name)).catch(() => null);
       const [b1, b2, b3] = await Promise.all([load('savpnl1'), load('savpnl2'), load('savpnl3')]);
       const art = { p1: b1 || null, p2: b2 ? this._prepPanel(b2) : null, p3: b3 ? this._prepParts(b3) : null };
-      if (this._artP === p) this._art = art;
+      if (this._artP === p) {
+        this._art = art;
+        // a picture that did not come is asked for again the next time the panel is wanted
+        if (!b1 || !b2 || !b3) this._artP = null;
+      }
       return art;
     })();
     this._artP = p;

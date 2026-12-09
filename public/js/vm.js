@@ -56,6 +56,8 @@ export function evalExpr(exprStr, vars, arrays) {
     // Identifier (ASCII or Japanese or dot-qualified like select02.number)
     let j = i;
     while (j < s.length && !/[\s+\-*/()\[\]<>=!&|]/.test(s[j])) j++;
+    // a lone = & or |, which is no operator here and no name: passed over, where it would be read for ever
+    if (j === i) { i++; continue; }
     tokens.push({ t: 'id', v: s.slice(i, j) });
     i = j;
   }
@@ -203,6 +205,7 @@ export class ScriptVM {
     this.cb = callbacks; // onDialogue, onClearDialogue, onLocation, onChoices, onCmndOpen, onCmndClose, onUnlockCg, onTitle, onMovie, onSaveModal, onWaiting
 
     this.scriptCache = new Map();
+    this._scriptAsked = new Map(); // scripts being fetched: a second caller waits for the first one's fetch
     this.saveloadScript = null;
 
     this.running = false;
@@ -320,10 +323,22 @@ export class ScriptVM {
   async fetchScript(name) {
     const stem = String(name || '').replace(/\.[^.]+$/, '').toLowerCase();
     if (this.scriptCache.has(stem)) return this.scriptCache.get(stem);
+    // one fetch for all who ask while it is under way; a fetch that failed is not kept, so the next asks anew
+    let asked = this._scriptAsked.get(stem);
+    if (!asked) {
+      asked = this._fetchMerged(stem).finally(() => {
+        if (this._scriptAsked.get(stem) === asked) this._scriptAsked.delete(stem);
+      });
+      this._scriptAsked.set(stem, asked);
+    }
+    return asked;
+  }
+
+  async _fetchMerged(stem) {
     const data = await this._fetchRaw(stem);
     let merged = data;
     if (stem !== 'saveload') {
-      if (!this.saveloadScript) this.saveloadScript = await this._fetchRaw('saveload');
+      if (!this.saveloadScript) this.saveloadScript = await this.fetchScript('saveload');
       const tail = this.saveloadScript;
       const off = data.instructions.length + 1;
       const shifted = tail.instructions.map((ins) => {
@@ -684,6 +699,7 @@ export class ScriptVM {
   async _loop(token) {
     let hadRecentDialogue = false;
     let opsSinceYield = 0;
+    let loadFails = 0; // times in a row the next script did not come
 
     while (this.running && token === this.runToken && this.script) {
       // A script that runs off its end would run on into the save screen's part; none does. Here it goes
@@ -803,10 +819,30 @@ export class ScriptVM {
 
         if (ins.op === 'load') {
           let targetStem = ins.target.replace(/\.[^.]+$/, '').toLowerCase();
-          if (this.lang === 'ru') targetStem = await this._pastSeOnly(targetStem);
+          let nextSc;
+          try {
+            if (this.lang === 'ru') targetStem = await this._pastSeOnly(targetStem);
+            if (token !== this.runToken) return;
+            nextSc = await this.fetchScript(targetStem);
+          } catch (err) {
+            if (token !== this.runToken) return;
+            // The script did not come: the connection, most likely. The game stays on this instruction (a
+            // save made meanwhile goes on from it) and asks again after a while, sooner at first; to run
+            // on into the lines after the load, or back to the title, would lose the player's place.
+            this.pc--;
+            loadFails++;
+            console.error(`[VM] Could not load ${targetStem} (try ${loadFails}):`, err);
+            if (this.cb.onScriptWait) this.cb.onScriptWait(true, targetStem);
+            const ms = Math.min(8000, 500 * 2 ** Math.min(loadFails - 1, 4));
+            await new Promise((resolve) => { this.clock.setTimeout(resolve, ms); });
+            if (token !== this.runToken) return;
+            continue;
+          }
           if (token !== this.runToken) return;
-          const nextSc = await this.fetchScript(targetStem);
-          if (token !== this.runToken) return;
+          if (loadFails) {
+            loadFails = 0;
+            if (this.cb.onScriptWait) this.cb.onScriptWait(false, targetStem);
+          }
           this.script = nextSc;
           this.pc = 0;
           this.callStack = [];
@@ -2041,7 +2077,8 @@ export class ScriptVM {
     this.timerStartMs = this.clock.now() - (Number(tm.elapsedMs) || 0);
     this.timerRunning = tm.running !== undefined ? !!tm.running : true;
     this.timerBase = Number(tm.base) || 0;
-    this.loopCut = Number.isFinite(tm.loopCut) ? tm.loopCut : null;
+    // the stage asks about the loop's cut as it steps: not while its pictures are coming in
+    this.loopCut = null;
 
     const savedTicks = (Number(tm.elapsedMs) || 0) / TICK_MS;
     await this.stage.importState(saveData.stage);
@@ -2055,7 +2092,11 @@ export class ScriptVM {
     // follow come with their voice
     const moved = await voiceReady;
     if (token !== this.runToken) return;
+    // the time the pictures and the voice took to come is not the scene's: the stopwatch goes on from where
+    // the save left it, or from where the voice now is
     if (moved !== null && this.timerRunning) this._setStopwatch(savedTicks + moved * (1000 / TICK_MS));
+    else this._setStopwatch(savedTicks);
+    this.loopCut = Number.isFinite(tm.loopCut) ? tm.loopCut : null;
 
     this.running = true;
     this._loop(token);

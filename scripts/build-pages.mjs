@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { readSlice } from '../server/decoders.mjs';
 import { createAssetStore, readLinesText, SE_DIR, siteInfo, WEBP_SETS } from '../server/server.mjs';
 import { stemOf } from '../public/js/asset-paths.js';
+import { withPreloads } from './page-preloads.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PUBLIC_DIR = path.join(ROOT, 'public');
@@ -35,6 +36,10 @@ const HEADERS = `${MARK}
 /s/*
   Cache-Control: public, max-age=86400
 `;
+
+// What the page fetches as it starts, at the addresses the copy has them: named in the page's head, so that
+// they come along with its modules and not after the last of them.
+const FIRST_FETCHES = ['/site.json', '/data/info.json', '/data/translations.json'];
 
 // With a 404.html Pages answers an address it has no file for with a 404, as the server does; without
 // one it would send the start page instead, and a missing picture would look like a broken one.
@@ -96,13 +101,17 @@ class Output {
 
   json(rel, value) { this.write(rel, JSON.stringify(value)); }
 
-  /** The page's own files, as public/ has them. */
-  copyTree(from, rel = '') {
+  /** The page's own files, as public/ has them; `change(rel, data)` may give another content for one. */
+  copyTree(from, rel = '', change = null) {
     for (const ent of fs.readdirSync(path.join(from, rel), { withFileTypes: true })) {
       if (ent.name.startsWith('.')) continue;
       const r = rel ? `${rel}/${ent.name}` : ent.name;
-      if (ent.isDirectory()) this.copyTree(from, r);
-      else if (ent.isFile()) this.write(r, fs.readFileSync(path.join(from, r)));
+      if (ent.isDirectory()) {
+        this.copyTree(from, r, change);
+      } else if (ent.isFile()) {
+        const data = fs.readFileSync(path.join(from, r));
+        this.write(r, (change && change(r, data)) || data);
+      }
     }
   }
 }
@@ -128,7 +137,8 @@ function main() {
     return false;
   };
 
-  o.copyTree(PUBLIC_DIR);
+  // the page as public/ has it, with what it fetches first named in its head (page-preloads.mjs)
+  o.copyTree(PUBLIC_DIR, '', (rel, data) => (rel === 'index.html' ? withPreloads(data.toString('utf-8'), PUBLIC_DIR, FIRST_FETCHES) : null));
   o.write('404.html', NOT_FOUND);
 
   // what the page asks first, and the scripts

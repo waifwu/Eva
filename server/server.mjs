@@ -551,7 +551,7 @@ function serveStaticFile(req, res, filePath) {
         'Accept-Ranges': 'bytes',
         'Content-Length': end - start + 1,
       });
-      fs.createReadStream(filePath, { start, end }).pipe(res);
+      pipeFile(fs.createReadStream(filePath, { start, end }), res);
       return;
     }
   }
@@ -562,7 +562,16 @@ function serveStaticFile(req, res, filePath) {
     'Content-Length': stat.size,
     'Cache-Control': ext === '.mp4' ? 'public, max-age=86400' : 'no-cache',
   });
-  fs.createReadStream(filePath).pipe(res);
+  pipeFile(fs.createReadStream(filePath), res);
+}
+
+/** Sends a file's stream. A file that cannot be read on the way ends the answer; left alone, it would end the server. */
+function pipeFile(stream, res) {
+  stream.on('error', (err) => {
+    console.error('[gos-se-web] Read error:', err.message);
+    res.destroy(err);
+  });
+  stream.pipe(res);
 }
 
 const CHAPTERS = [
@@ -813,7 +822,8 @@ export function startServer(port = PORT) {
       // Static files in public/
       const rel = p === '/' ? 'index.html' : p.replace(/^\/+/, '');
       const safePath = path.resolve(PUBLIC_DIR, rel);
-      if (!safePath.startsWith(PUBLIC_DIR)) {
+      // inside public/, not merely beginning with its name: a folder beside it named public-old would too
+      if (safePath !== PUBLIC_DIR && !safePath.startsWith(PUBLIC_DIR + path.sep)) {
         res.writeHead(403);
         res.end('Forbidden');
         return;

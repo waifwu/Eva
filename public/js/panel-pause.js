@@ -31,6 +31,7 @@ const AMBER = '#ffbe3c';
 const WHITE = '#f4f4ec';
 const GREY = '#6a6a62';
 const SCREEN_ALPHA = 234;        // the save panel's own is 204
+const ART_RETRY_MS = 2000;       // between two tries for the panel's pictures, when they did not come
 const SERIF = '"Times New Roman", Times, "Hiragino Mincho ProN", "Yu Mincho", "MS PMincho", serif';
 
 // Places on the panel, in its own 800 x 600.
@@ -154,6 +155,7 @@ export class PausePanel {
     this._state = 0;         // 0 closed, 1 sliding in, 2 sliding out, 3 open
     this._frame = 0;
     this._wantOpen = false;
+    this._artWait = 0;       // counts the waits for the pictures: one given up is not taken up by a later one
     this._page = 'main';
     this._rows = [];
     this._keys = [];
@@ -188,8 +190,7 @@ export class PausePanel {
   show() {
     if (this._state === 1 || this._state === 3) return;
     if (!this._art) {
-      this._wantOpen = true;
-      this._ensureArt().then(() => { if (this._wantOpen) { this._wantOpen = false; this.show(); } });
+      this._awaitArt();
       return;
     }
     this._page = 'main';
@@ -203,6 +204,28 @@ export class PausePanel {
     this.refresh();
     this._state = 1;
     this._frame = 0;
+  }
+
+  /**
+   * The panel is wanted before its pictures are in: it opens when they are. Pictures that did not come are
+   * asked for again after a while, not at once, and only for as long as the panel is still wanted.
+   */
+  _awaitArt() {
+    if (this._wantOpen) return; // waiting already
+    this._wantOpen = true;
+    const turn = ++this._artWait;
+    const ask = () => {
+      this._ensureArt().catch(() => null).then(() => {
+        if (turn !== this._artWait || !this._wantOpen) return;
+        if (this._art) {
+          this._wantOpen = false;
+          this.show();
+          return;
+        }
+        setTimeout(() => { if (turn === this._artWait && this._wantOpen) ask(); }, ART_RETRY_MS);
+      });
+    };
+    ask();
   }
 
   /** Slides out. The page hears of it through `model.closed` when the panel is gone. */
@@ -244,6 +267,12 @@ export class PausePanel {
 
   /** Right click or Esc: out of a list into the first one, out of the first one into the game. */
   back() {
+    if (this._wantOpen && this._state === 0) {
+      // wanted, but its pictures have not come: the wait is given up and the game goes on
+      this._wantOpen = false;
+      if (this.model && this.model.closed) this.model.closed();
+      return;
+    }
     if (this._state !== 3) return;
     if (this._page !== 'main') this._goto('main');
     else if (this.model) this.model.resume();

@@ -117,8 +117,22 @@ function loadSettings() {
   } catch { /* ignore */ }
 }
 
+/**
+ * Writes to the browser's store. False when the store would not take it: it is full, or the browser keeps
+ * pages out of it (site data blocked), where every write throws.
+ */
+function store(key, value) {
+  try {
+    localStorage.setItem(key, value);
+    return true;
+  } catch (err) {
+    console.warn(`[gos-se-web] Could not store ${key}:`, err);
+    return false;
+  }
+}
+
 function saveSettings() {
-  localStorage.setItem(STORAGE_SETTINGS, JSON.stringify({
+  store(STORAGE_SETTINGS, JSON.stringify({
     lang: state.lang,
     timingMode: state.timingMode,
     showJpSub: state.showJpSub,
@@ -138,8 +152,9 @@ function loadSaves() {
   }
 }
 
+/** False when the store would not take them, and what was there before is still there. */
 function writeSaves(saves) {
-  localStorage.setItem(STORAGE_SAVES, JSON.stringify(saves));
+  return store(STORAGE_SAVES, JSON.stringify(saves));
 }
 
 function loadQuick() {
@@ -192,7 +207,7 @@ function loadReached() {
 }
 
 function persistReached() {
-  localStorage.setItem(STORAGE_REACHED, JSON.stringify({ furthest: state.reached.furthest, endings: [...state.reached.endings].sort() }));
+  store(STORAGE_REACHED, JSON.stringify({ furthest: state.reached.furthest, endings: [...state.reached.endings].sort() }));
 }
 
 /** The story has reached script `stem`. Returns true when that is further than before. */
@@ -311,7 +326,7 @@ async function loadChoices() {
 
 // ---- The album's record ----
 function persistAlbum() {
-  localStorage.setItem(STORAGE_ALBUM, JSON.stringify([...state.seen].sort((a, b) => a - b)));
+  store(STORAGE_ALBUM, JSON.stringify([...state.seen].sort((a, b) => a - b)));
 }
 
 function loadAlbum() {
@@ -355,7 +370,7 @@ const EXTRA_UI_LABELS = {
     font: 'Font', fontOriginal: 'Original', fontSans: 'Sans-serif', fontSerif: 'Serif', fontRounded: 'Rounded', paceSync: 'Voice Sync', paceClick: 'Click',
     on: 'On', off: 'Off', exportFile: 'Export Save File', importFile: 'Import Save File',
     exported: 'Save file written', imported: 'Save file read', badFile: 'Not a save file',
-    quickSaved: 'Quick save made', albumUnlocked: 'All CGs unlocked', pauseHint: 'Right click / Esc: back',
+    quickSaved: 'Quick save made', notSaved: 'Could not save: the browser\'s storage is full or blocked', albumUnlocked: 'All CGs unlocked', pauseHint: 'Right click / Esc: back',
     pauseHintTouch: 'Touch and hold: back', flowHintTouch: 'Tap: go there / Touch and hold: back',
     startNew: 'New Game', startContinue: 'Continue', notRead: 'Not yet read',
     flowchart: 'Flowchart', flowHint: 'Click: go there / Right click, Esc: back', stop1: 'FIRST', stop2: 'THEN', stop3: 'LAST',
@@ -365,6 +380,7 @@ const EXTRA_UI_LABELS = {
     hintNone: 'No way on was found from here.',
     verbLook: 'LOOK', verbTalk: 'TALK', verbThink: 'THINK', verbMove: 'MOVE', verbSelect: 'PICK',
     ended: 'The game has been closed. Reload the page to start it again.',
+    scriptWait: 'The next scene could not be loaded. Trying again…',
   },
   ru: {
     returnTitle: 'В главное меню', exitGame: 'Выйти из игры', resume: 'Продолжить игру', pause: 'Пауза',
@@ -372,7 +388,7 @@ const EXTRA_UI_LABELS = {
     font: 'Шрифт', fontOriginal: 'Оригинал', fontSans: 'Без засечек', fontSerif: 'С засечками', fontRounded: 'Округлый', paceSync: 'По озвучке', paceClick: 'По клику',
     on: 'Вкл', off: 'Выкл', exportFile: 'Экспорт сохранений', importFile: 'Импорт сохранений',
     exported: 'Файл сохранений записан', imported: 'Файл сохранений прочитан', badFile: 'Это не файл сохранений',
-    quickSaved: 'Сохранено', albumUnlocked: 'Все CG открыты', pauseHint: 'ПКМ / Esc: назад',
+    quickSaved: 'Сохранено', notSaved: 'Не удалось сохранить: хранилище браузера заполнено или закрыто', albumUnlocked: 'Все CG открыты', pauseHint: 'ПКМ / Esc: назад',
     pauseHintTouch: 'Удерживайте палец: назад', flowHintTouch: 'Касание: перейти / Удерживайте палец: назад',
     startNew: 'Новая игра', startContinue: 'Продолжить', notRead: 'Ещё не прочитано',
     flowchart: 'Схема сюжета', flowHint: 'Клик: перейти / ПКМ, Esc: назад', stop1: 'СНАЧАЛА', stop2: 'ПОТОМ', stop3: 'В КОНЦЕ',
@@ -382,6 +398,7 @@ const EXTRA_UI_LABELS = {
     hintNone: 'Отсюда пути дальше не найдено.',
     verbLook: 'СМОТРЕТЬ', verbTalk: 'ГОВОРИТЬ', verbThink: 'ДУМАТЬ', verbMove: 'ИДТИ', verbSelect: 'ВЫБРАТЬ',
     ended: 'Игра закрыта. Обновите страницу, чтобы запустить её снова.',
+    scriptWait: 'Не удалось загрузить следующую сцену. Повторная попытка…',
   },
   ja: {
     returnTitle: 'タイトルへ戻る', exitGame: 'ゲーム終了', resume: 'ゲーム再開', pause: 'ポーズ',
@@ -389,7 +406,7 @@ const EXTRA_UI_LABELS = {
     font: 'フォント', fontOriginal: 'オリジナル', fontSans: 'ゴシック', fontSerif: '明朝', fontRounded: '丸ゴシック', paceSync: 'ボイス同期', paceClick: 'クリック送り',
     on: 'ON', off: 'OFF', exportFile: 'セーブデータ書き出し', importFile: 'セーブデータ読み込み',
     exported: '書き出しました', imported: '読み込みました', badFile: 'セーブデータではありません',
-    quickSaved: 'セーブしました', albumUnlocked: 'CGをすべて開放しました', pauseHint: '右クリック / Esc：戻る',
+    quickSaved: 'セーブしました', notSaved: 'セーブできませんでした：ブラウザの保存領域がいっぱいか、使用できません', albumUnlocked: 'CGをすべて開放しました', pauseHint: '右クリック / Esc：戻る',
     pauseHintTouch: '長押し：戻る', flowHintTouch: 'タップ：移動 / 長押し：戻る',
     startNew: 'はじめから', startContinue: 'つづきから', notRead: '未読',
     flowchart: 'フローチャート', flowHint: 'クリック：移動 / 右クリック・Esc：戻る', stop1: '最初', stop2: '途中', stop3: '最後',
@@ -399,6 +416,7 @@ const EXTRA_UI_LABELS = {
     hintNone: 'ここから先へ進む道が見つかりませんでした。',
     verbLook: '見る', verbTalk: '話す', verbThink: '考える', verbMove: '移動', verbSelect: '選択',
     ended: 'ゲームを終了しました。再開するにはページを再読み込みしてください。',
+    scriptWait: '次のシーンを読み込めませんでした。再試行しています…',
   },
 };
 const LANG_ORDER = ['en', 'ru', 'ja'];
@@ -652,6 +670,11 @@ const vm = new ScriptVM({
     onExit() {
       quitGame();
     },
+    // the next script did not come and is being asked for again (`on`), or has come at last
+    onScriptWait(on) {
+      if (on) showToast(t('scriptWait'), 0);
+      else stageToast.hidden = true;
+    },
     onMovieCheck(what) {
       // 'skip': the original's setting to leave the movie out, off as installed; 'file': is the movie there
       return what === 'file' ? Boolean(state.info?.hasOpeningMovie) : false;
@@ -671,7 +694,7 @@ const vm = new ScriptVM({
       if (!(slot >= 1 && slot <= 99)) return;
       const saves = loadSaves();
       saves[slot] = { savedAt: Date.now(), vmState: data };
-      writeSaves(saves);
+      if (!writeSaves(saves)) showToast(t('notSaved'), 5000);
     },
     onDeleteSlot(slot) {
       const saves = loadSaves();
@@ -739,8 +762,8 @@ async function returnToTitle() {
 
 function quickSave() {
   if (!inGame() || !vm.script) return;
-  localStorage.setItem(STORAGE_QUICK, JSON.stringify({ savedAt: Date.now(), vmState: vm.exportState() }));
-  stage.pause.note(t('quickSaved'));
+  const kept = store(STORAGE_QUICK, JSON.stringify({ savedAt: Date.now(), vmState: vm.exportState() }));
+  stage.pause.note(t(kept ? 'quickSaved' : 'notSaved'));
 }
 
 async function quickLoad() {
@@ -867,19 +890,39 @@ function exportSaves() {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = 'gos-se-web-saves.json';
+  // in the page for the click, and the address kept until the browser has taken the file: some browsers
+  // start a download a moment after the click
+  a.hidden = true;
+  document.body.appendChild(a);
   a.click();
-  URL.revokeObjectURL(a.href);
+  a.remove();
+  const url = a.href;
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
   stage.pause.note(t('exported'));
 }
 
 async function importSaves(file) {
   try {
     const parsed = JSON.parse(await file.text());
+    const isRecord = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+    if (!isRecord(parsed)) throw new Error('not saves');
     // a file of an earlier version is the save slots alone
-    const saves = parsed && parsed.saves && typeof parsed.saves === 'object' ? parsed.saves : parsed;
-    if (!saves || typeof saves !== 'object') throw new Error('not saves');
-    writeSaves(saves);
-    if (parsed.quick && parsed.quick.vmState) localStorage.setItem(STORAGE_QUICK, JSON.stringify(parsed.quick));
+    const whole = ['saves', 'quick', 'album', 'reached', 'flow'].some((k) => k in parsed);
+    const from = whole ? parsed.saves : parsed;
+    if (from != null && !isRecord(from)) throw new Error('not saves');
+    // only what is a save in a slot of the save screen is taken
+    const slots = {};
+    for (const [slot, rec] of Object.entries(from || {})) {
+      const n = Number(slot);
+      if (Number.isInteger(n) && n >= 1 && n <= 99 && isRecord(rec) && isRecord(rec.vmState)) slots[n] = rec;
+    }
+    const quick = whole && isRecord(parsed.quick) && isRecord(parsed.quick.vmState) ? parsed.quick : null;
+    const more = whole && (Array.isArray(parsed.album) || isRecord(parsed.reached) || isRecord(parsed.flow));
+    if (!Object.keys(slots).length && !quick && !more) throw new Error('not saves');
+    // the file's slots are added to the ones here: a slot the file has too takes the file's save
+    let kept = true;
+    if (Object.keys(slots).length) kept = writeSaves({ ...loadSaves(), ...slots });
+    if (quick) kept = store(STORAGE_QUICK, JSON.stringify(quick)) && kept;
     if (Array.isArray(parsed.album)) {
       for (const i of parsed.album) if (Number.isInteger(i) && i >= 0 && i < ALBUM_NAMES.length) state.seen.add(i);
       persistAlbum();
@@ -901,7 +944,7 @@ async function importSaves(file) {
     for (const rec of [...Object.values(loadSaves()), loadQuick()]) notePicksFrom(rec?.vmState?.vars);
     persistFlow();
     stage.savePanelHeaders(saveHeaders());
-    stage.pause.note(t('imported'));
+    stage.pause.note(t(kept ? 'imported' : 'notSaved'));
   } catch {
     stage.pause.note(t('badFile'));
   }
@@ -1537,19 +1580,31 @@ async function init() {
   stage.albumSeen = (name) => state.seen.has(albumIndex(name));
   stage.albumSeenIndex = (index) => state.seen.has(index);
 
-  const ready = (async () => {
-    const [infoRes, trRes] = await Promise.all([fetch(at('/api/info')), fetch(at('/api/translations'))]);
-    if (!infoRes.ok || !trRes.ok) throw new Error(`the server answered ${infoRes.ok ? trRes.status : infoRes.status}`);
-    state.info = await infoRes.json();
-    state.translations = await trRes.json();
-    loadReached();
-    noteReachedFromSaves();
-    loadFlow();
+  // The game's lists come in once. A load that failed is not kept: the next Start asks again.
+  let ready = null;
+  let bound = false;
+  const load = () => {
+    if (ready) return ready;
+    const p = (async () => {
+      const [infoRes, trRes] = await Promise.all([fetch(at('/api/info')), fetch(at('/api/translations'))]);
+      if (!infoRes.ok || !trRes.ok) throw new Error(`the server answered ${infoRes.ok ? trRes.status : infoRes.status}`);
+      state.info = await infoRes.json();
+      state.translations = await trRes.json();
+      loadReached();
+      noteReachedFromSaves();
+      loadFlow();
 
-    bindEvents();
-    applyLanguage(state.lang);
-    loadChoices();
-  })();
+      if (!bound) {
+        bindEvents();
+        bound = true;
+      }
+      applyLanguage(state.lang);
+      loadChoices();
+    })();
+    ready = p;
+    p.catch(() => { if (ready === p) ready = null; });
+    return p;
+  };
 
   // The original starts with sound the moment it is launched. A browser lets a page make sound only after
   // the visitor has clicked or pressed a key in it, so the page opens on the start page (front.js), there
@@ -1569,7 +1624,7 @@ async function init() {
     },
     onPress: () => holdLandscape(), // on a phone: the whole screen, in landscape (orientation.js)
     onStart: async () => {
-      await ready;
+      await load();
       state.frontTab = 'play';
       saveSettings();
       front.hide();
@@ -1580,7 +1635,7 @@ async function init() {
     },
   });
   front.show();
-  await ready;
+  await load();
 }
 
 init().catch((err) => {

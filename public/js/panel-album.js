@@ -482,7 +482,8 @@ export class AlbumPanel {
   // ---------------------------------------------------------------- loading
 
   _ensureArt() {
-    if (this.art) return Promise.resolve();
+    // a picture that did not come is asked for again the next time the album is wanted
+    if (this.art && this.art.album1 && this.art.msg) return Promise.resolve();
     if (this._artLoading) return this._artLoading;
     const gen = this._artGen;
     this._artLoading = Promise.all([this.host.loadArt('album1'), this.host.loadArt('msg0001')]).then(([album1, msg]) => {
