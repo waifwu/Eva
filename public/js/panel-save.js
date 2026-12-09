@@ -484,7 +484,7 @@ export class SavePanel {
   paint(ctx) {
     if (this._state === 0 || !this._art) return;
     const { p1, p2, p3 } = this._art;
-    const q = (img, sx, sy, r) => this.host.drawQuad(ctx, img, sx, sy, r.w, r.h, r.x, r.y, r.w, r.h);
+    const q = (img, sx, sy, r, cell = false) => this.host.drawQuad(ctx, img, sx, sy, r.w, r.h, r.x, r.y, r.w, r.h, cell);
     const top = this._panelTop();
     ctx.save();
     ctx.globalAlpha = 1;
@@ -493,7 +493,7 @@ export class SavePanel {
     if (p1) {
       for (const c of this._levers) {
         const [sx, sy] = c.def.cells[this._cell(c)];
-        q(p1, sx + SAVE.shift, sy, this._rect(c));
+        q(p1, sx + SAVE.shift, sy, this._rect(c), true);
       }
     }
     // The scroll bar and the bars are added onto what is under them (SRCALPHA, ONE).

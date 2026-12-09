@@ -534,7 +534,7 @@ export class PausePanel {
     if (this._full()) { this._paintFull(ctx); return; }
     const { p1, chassis } = this._art;
     const top = this._panelTop();
-    const q = (img, sx, sy, r) => this.host.drawQuad(ctx, img, sx, sy, r.w, r.h, FRAME.x + r.x, top + r.y, r.w, r.h);
+    const q = (img, sx, sy, r, cell = false) => this.host.drawQuad(ctx, img, sx, sy, r.w, r.h, FRAME.x + r.x, top + r.y, r.w, r.h, cell);
     ctx.save();
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
@@ -548,7 +548,7 @@ export class PausePanel {
       if (this._ret.seq === 'in') cell = Math.min(k, n - 2);
       else if (this._ret.seq === 'out') cell = Math.max(n - 2 - k, 0);
       else if (this._ret.seq === 'press') cell = n - 1;
-      q(p1, cells[cell][0] + FRAME.shift, cells[cell][1], L.ret);
+      q(p1, cells[cell][0] + FRAME.shift, cells[cell][1], L.ret, true);
     }
     ctx.translate(FRAME.x, top);
     for (let i = 0; i < this._keys.length; i++) this._paintLamp(ctx, i);

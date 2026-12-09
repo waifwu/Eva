@@ -181,9 +181,96 @@ export async function letter(name, img, lang = 'en') {
       relabelSystem(c, words.system);
     }
     if (!c) return img;
-    return await createImageBitmap(c, { premultiplyAlpha: 'none' });
+    return await createImageBitmap(withClearColours(c, img), { premultiplyAlpha: 'none' });
   } catch {
     return img;
+  }
+}
+
+/**
+ * The canvas `c` as straight-alpha pixels, with the colours a canvas does not keep put back. A canvas keeps
+ * no colour under alpha 0 and only a rounded one under a low alpha, but the stage samples a picture between
+ * its texels in straight alpha, as the original's Direct3D does: a see-through texel left black darkens the
+ * edge of what is beside it, as a dark seam down the left of the save panel's levers. Where the lettering left
+ * a pixel as it was in `img`, the game's picture, it gets that pixel back as the picture has it; any other
+ * see-through pixel takes the colour of the visible ones around it.
+ */
+function withClearColours(c, img) {
+  const { width: w, height: h } = c;
+  const d = c.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, w, h);
+  const p = d.data;
+  const orig = img && img.width === w && img.height === h ? straightPixels(img) : null;
+  const src = p.slice();
+  for (let i = 0; i < p.length; i += 4) {
+    const a = src[i + 3];
+    if (a === 255) continue;
+    if (orig && orig[i + 3] === a) {
+      // under a low alpha a canvas rounds the colour to a step of 255 / alpha
+      const slack = a ? Math.ceil(255 / a) + 1 : 255;
+      if (Math.abs(orig[i] - src[i]) <= slack && Math.abs(orig[i + 1] - src[i + 1]) <= slack
+        && Math.abs(orig[i + 2] - src[i + 2]) <= slack) {
+        p[i] = orig[i];
+        p[i + 1] = orig[i + 1];
+        p[i + 2] = orig[i + 2];
+        continue;
+      }
+    }
+    if (a) continue;
+    const x = (i >> 2) % w;
+    const y = Math.floor((i >> 2) / w);
+    let r = 0, g = 0, b = 0, n = 0;
+    for (let yy = Math.max(0, y - 1); yy <= Math.min(h - 1, y + 1); yy++) {
+      for (let xx = Math.max(0, x - 1); xx <= Math.min(w - 1, x + 1); xx++) {
+        const j = (yy * w + xx) * 4;
+        const k = src[j + 3];
+        r += src[j] * k;
+        g += src[j + 1] * k;
+        b += src[j + 2] * k;
+        n += k;
+      }
+    }
+    if (!n) continue;
+    p[i] = r / n;
+    p[i + 1] = g / n;
+    p[i + 2] = b / n;
+  }
+  return d;
+}
+
+let readGl;
+
+/**
+ * The straight-alpha pixels of the bitmap `img`, colours under alpha 0 included, read back through WebGL (a
+ * canvas would drop those colours); null when that cannot be done.
+ */
+function straightPixels(img) {
+  try {
+    if (readGl === undefined) readGl = document.createElement('canvas').getContext('webgl', { premultipliedAlpha: false }) || null;
+    const gl = readGl;
+    if (!gl || gl.isContextLost()) return null;
+    const tex = gl.createTexture();
+    const fb = gl.createFramebuffer();
+    try {
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) return null;
+      const out = new Uint8Array(img.width * img.height * 4);
+      // the first row uploaded is the framebuffer's row 0, which readPixels returns first
+      gl.readPixels(0, 0, img.width, img.height, gl.RGBA, gl.UNSIGNED_BYTE, out);
+      return gl.getError() === gl.NO_ERROR ? out : null;
+    } finally {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+      gl.deleteFramebuffer(fb);
+      gl.deleteTexture(tex);
+    }
+  } catch {
+    return null;
   }
 }
 

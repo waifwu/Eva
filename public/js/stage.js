@@ -131,7 +131,7 @@ export class StageRenderer extends StageCore {
     const host = {
       loadArt: (name) => stage._fetchBitmap(`/api/img/${encodeURIComponent(name)}?arc=frame`).then((b) => (b ? b.img : null)),
       loadPic: (name) => stage._pic(name),
-      drawQuad: (ctx, img, sx, sy, sw, sh, dx, dy, dw, dh) => stage._drawQuad(ctx, img, sx, sy, sw, sh, dx, dy, dw, dh),
+      drawQuad: (ctx, img, sx, sy, sw, sh, dx, dy, dw, dh, cell) => stage._drawQuad(ctx, img, sx, sy, sw, sh, dx, dy, dw, dh, cell),
       seen: (index) => stage.albumSeenIndex(index),
       // the largest picture set that holds a picture (2, 1, 0) or -1: the album's captions name its size
       picTier: (name) => fetch(`/api/imgtier/${encodeURIComponent(name)}`).then((r) => (r.ok ? r.json() : null))
@@ -1032,9 +1032,11 @@ export class StageRenderer extends StageCore {
    * rectangle (x, y, w, h). A pixel belongs to the quad when its centre, which is its whole-number
    * coordinate, is inside; it shows the picture sampled at that point between the texels around it. At the
    * left and top edges that reaches one texel outside the rectangle: the neighbouring texel of the picture,
-   * or the edge texel again where the picture ends. The canvas state's alpha and blend mode apply.
+   * or the edge texel again where the picture ends. With `cell`, a cell of a sheet of controls, it does not:
+   * the original's save panel shows nothing of the texels beside a lever's cell (the 4Gamer screenshots), and
+   * the first column and row are the cell's own edge texels. The canvas state's alpha and blend mode apply.
    */
-  _drawQuad(ctx, img, sx, sy, sw, sh, x, y, w, h) {
+  _drawQuad(ctx, img, sx, sy, sw, sh, x, y, w, h, cell = false) {
     if (!img || !(sw > 0) || !(sh > 0) || !(w > 0) || !(h > 0)) return;
     const kx = w / sw;
     const ky = h / sh;
@@ -1043,8 +1045,8 @@ export class StageRenderer extends StageCore {
     const x1 = Math.ceil(x + w);
     const y1 = Math.ceil(y + h);
     if (x1 <= x0 || y1 <= y0) return;
-    const exL = sx >= 1 ? 1 : 0;                            // a texel to the left to blend with
-    const exT = sy >= 1 ? 1 : 0;
+    const exL = sx >= 1 && !cell ? 1 : 0;                   // a texel to the left to blend with
+    const exT = sy >= 1 && !cell ? 1 : 0;
     const edgeL = !exL && (x0 - x) / kx < 0.5 ? 1 : 0;      // none: the first column is the edge texel alone
     const edgeT = !exT && (y0 - y) / ky < 0.5 ? 1 : 0;
     const S = [sx - exL, sy - exT, sw + exL, sh + exT];
