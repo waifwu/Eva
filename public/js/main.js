@@ -902,10 +902,20 @@ function setWide(wide) {
 // Save files out and in, as one JSON file
 function exportSaves() {
   const flow = { picked: state.flow.picked, snaps: state.flow.snaps };
-  const blob = new Blob([JSON.stringify({ saves: loadSaves(), quick: loadQuick(), album: [...state.seen], reached: { furthest: state.reached.furthest, endings: [...state.reached.endings] }, flow }, null, 2)], { type: 'application/json' });
+  const text = JSON.stringify({ saves: loadSaves(), quick: loadQuick(), album: [...state.seen], reached: { furthest: state.reached.furthest, endings: [...state.reached.endings] }, flow }, null, 2);
+  const name = 'gos-se-web-saves.json';
+  // The Android app's page cannot download what the page itself made: the app asks where to put the file
+  // and writes it (android/).
+  const app = window.GirlfriendOfSteelApp;
+  if (app && app.saveFile) {
+    app.saveFile(name, 'application/json', text);
+    stage.pause.note(t('exported'));
+    return;
+  }
+  const blob = new Blob([text], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = 'gos-se-web-saves.json';
+  a.download = name;
   // in the page for the click, and the address kept until the browser has taken the file: some browsers
   // start a download a moment after the click
   a.hidden = true;
@@ -1654,6 +1664,13 @@ async function init() {
     },
   });
   front.show();
+  // Back on a phone, which the Android app passes on as this event (android/): in the game it is Esc, and
+  // on the start page it is left to the app, which then steps aside as Back does.
+  document.addEventListener('appback', (e) => {
+    if (!front.root.hidden) return;
+    e.preventDefault();
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', cancelable: true }));
+  });
   await load();
 }
 

@@ -6,7 +6,7 @@ A zero-dependency browser port of **Neon Genesis Evangelion: Girlfriend of Steel
 
 **Play it at [ayanami.date](https://ayanami.date).** There is nothing to download or install, and no copy of the game is needed: the site serves the port together with the game's pictures, sound and scripts. It plays in a desktop browser and on phones and tablets, where every control has a gesture ([Controls](#controls)).
 
-The page opens on three tabs: `About` (what the port is, what it adds and how it is built), `Download` (the [Windows app](https://github.com/waifwu/Eva/releases/latest), the whole game in one installer that plays without a connection and updates itself) and `Play`, where you pick the language and press `Start`. The page, and the Windows app with it, opens in Russian or Japanese on a device set to that language and in English on any other; a language picked on the page is kept from then on. `#about`, `#download` and `#play` at the end of the address open a tab directly. Saves and settings are kept in the browser; the Pause Panel exports saves to a file and imports them again, to move them to another browser.
+The page opens on three tabs: `About` (what the port is, what it adds and how it is built), `Download` (the port as an app for [Windows](https://github.com/waifwu/Eva/releases/latest/download/GirlfriendOfSteel-Setup.exe) and for [Android](https://github.com/waifwu/Eva/releases/latest/download/GirlfriendOfSteel.apk), each the whole game in one file that plays without a connection; the apps themselves have no such tab) and `Play`, where you pick the language and press `Start`. The page, and the apps with it, opens in Russian or Japanese on a device set to that language and in English on any other; a language picked on the page is kept from then on. `#about`, `#download` and `#play` at the end of the address open a tab directly. Saves and settings are kept in the browser; the Pause Panel exports saves to a file and imports them again, to move them to another browser.
 
 ## Controls
 - **Click / `Space` / `Enter`**: Advance dialogue or skip wait
@@ -120,7 +120,7 @@ npx wrangler pages deploy dist --project-name asuka
 
 [desktop/](desktop) is the port as a Windows app: one window on the same page the site serves, with the game's files inside it, so it plays without a connection. It is the static copy above in an [Electron](https://www.electronjs.org) window and changes nothing of the page: [desktop/main.mjs](desktop/main.mjs) answers the page's requests from the disk at an address of the app's own (`gos://app/`), which keeps the saves and settings the page puts in its storage from one version to the next.
 
-The app is the only part of the project with dependencies (Electron, electron-builder and electron-updater, from npm), and they stay in its folder. With the static copy made (`npm run build:pages`):
+The app has dependencies, as the port itself has not (Electron, electron-builder and electron-updater, from npm), and they stay in its folder. With the static copy made (`npm run build:pages`):
 
 ```bash
 cd desktop
@@ -132,14 +132,48 @@ runs it from the folder (so far only tried on a Mac). `npm run build:win` packs 
 
 **Updates.** The app looks for a newer version of itself in this repository's [releases](https://github.com/waifwu/Eva/releases) a few seconds after it starts and every six hours, downloads it while the game goes on, and installs it when the app is closed; only the parts of the installer that changed are downloaded, for which Windows keeps a copy of the installer beside the app (some 2 GB on the disk in all). `Help > Check for Updates` asks at once and can install with a restart there and then. Saves are not touched. What the updater did is in `updater.log` in `%APPDATA%\Girlfriend of Steel Special Edition`. ([desktop/updater.mjs](desktop/updater.mjs))
 
-To put out a version: raise `version` in [desktop/package.json](desktop/package.json), pack it, and make a release tagged `v` and that version with the three files the updater reads (the [GitHub CLI](https://cli.github.com) here):
+To put out a version: raise `version` in [desktop/package.json](desktop/package.json), pack it, and make a release tagged `v` and that version with the three files the updater reads (the [GitHub CLI](https://cli.github.com) here). The installer has the same name in every release:
 
 ```bash
 npm run build:win
-gh release create v1.0.1 release/latest.yml release/GirlfriendOfSteel-Setup-1.0.1.exe release/GirlfriendOfSteel-Setup-1.0.1.exe.blockmap --title 1.0.1 --notes "What changed" --latest
+gh release create v1.0.2 release/latest.yml release/GirlfriendOfSteel-Setup.exe release/GirlfriendOfSteel-Setup.exe.blockmap ../android/app/build/outputs/apk/release/GirlfriendOfSteel.apk --title 1.0.2 --notes "What changed" --latest
 ```
 
-The release must be published, not a draft or a pre-release, and be the one GitHub shows as the latest; the repository must be public, as an installed app asks GitHub without signing in. Keep the older releases up: an app that updates fetches the list of its own version's parts from the release it came from. A version that changes one script is a download of about 1 MB of the 890.
+The last of the four files is the Android app (below), which is released with it under the same version: the site's Download buttons are links to the newest release's `GirlfriendOfSteel-Setup.exe` and `GirlfriendOfSteel.apk`, so every release holds both, under those names.
+
+The release must be published, not a draft or a pre-release, and be the one GitHub shows as the latest; the repository must be public, as an installed app asks GitHub without signing in. Keep the older releases up: an app that updates fetches the list of its own version's parts (`GirlfriendOfSteel-Setup.exe.blockmap`) from the release it came from. A version that changes one script is a download of about 1 MB of the 890.
+
+### Build the Android App
+
+[android/](android) is the port as an Android app, for Android 8 and later: the same page with the game's files inside, in landscape and on the whole screen. It is the static copy above packed as the app's assets, and [MainActivity.java](android/app/src/main/java/date/ayanami/gos/MainActivity.java) answers the page's requests from them at one address that never changes (`https://appassets.androidplatform.net/`, a name Google keeps for apps that serve their own files), which keeps the saves and settings from one version to the next. It does what a browser does for the page and a bare WebView does not: the whole screen, picking and writing a save file, opening links in the phone's browser, and Back, which in the game is Esc. It is plain Java with no library but Android's own.
+
+It needs the Android SDK (platform 36), a JDK 17 or later, and the two things made above: the static copy (`npm run build:pages`) and the icon (`npm run icon` in `desktop/`, which draws the Android icon as well). `android/local.properties` says where the SDK is (`sdk.dir=...`), unless `ANDROID_HOME` does.
+
+```bash
+cd android
+./gradlew assembleDebug
+```
+
+packs `app/build/outputs/apk/debug/GirlfriendOfSteel-debug.apk`, some 790 MB, signed with the computer's own debug key: for trying it on a phone or an emulator (`adb install`), not for handing out. It has been tried in an emulator (Android 17), not yet on a phone.
+
+**A release** is signed with a key of your own, and it must be the same key for every version: Android installs an update only over an app signed with the same key, so a lost key means every player has to uninstall, and loses their saves. Make it once and keep it, and its passwords, somewhere safe outside the source:
+
+```bash
+keytool -genkeypair -v -keystore release.keystore -alias gos -keyalg RSA -keysize 4096 -validity 36500
+```
+
+and name it in `android/keystore.properties` (kept out of the source, as `*.keystore` is):
+
+```
+storeFile=release.keystore
+storePassword=...
+keyAlias=gos
+keyPassword=...
+```
+
+Then `./gradlew assembleRelease` packs `app/build/outputs/apk/release/GirlfriendOfSteel.apk`; without the key file it packs an unsigned one, which no phone installs. The app's version is the Windows app's, read from [desktop/package.json](desktop/package.json).
+
+**Updates.** An app from outside a store cannot replace itself. Once a day, when it is opened, the app asks GitHub which release is the newest, and if that is newer says so, with a button that downloads the new `GirlfriendOfSteel.apk` in the phone's browser; opening the file installs it over the old one, and the saves stay. That question is all the app uses the network for.
 
 ### Verify All 62 Scripts & Decoders
 
@@ -161,7 +195,7 @@ npm run verify
   - **日本語**: Original decrypted 2006 SE script text directly from `text.lb5`.
 - **Full 2006 SE Engine** ([server/script-parser.mjs](server/script-parser.mjs), [public/js/vm.js](public/js/vm.js), [public/js/stage.js](public/js/stage.js), [public/js/audio.js](public/js/audio.js)):
   - Executes all 62 decrypted scripts with variables/arrays, indented `if`/`loop` blocks, `call`/`return`, Adventure Exploration (`%cmnd`), Story Choices (`%select`), HD `face1024` portraits, `%sprite` layered cel animations & AND masks, `%film` ZDF playback, `%selSpeed` camera pan & shake, the original's own title, settings, album and save scripts (tilted `bg02`/`bg03` title scene, `select02` menus, the 99-slot Save Panel and the 37-page Album Panel), and on-screen subtitles. Port extras live in the Pause Panel, drawn on the game canvas from the save panel's own artwork: Skip, quick save/load and a hint on four lamp keys, the message log, Chapter/Ending Jump, a flowchart of the story's choices, language, pacing, volume, full screen, opening-movie replay, JSON save export/import, Return to Title and Exit Game. The page has no menu bar.
-  - Start page ([public/js/front.js](public/js/front.js)): a browser lets a page make sound only after a click, so instead of starting by itself as the original does, the page opens on three tabs, About, Download and Play, and `Start` on Play is that click. It is dressed as the title screen (its own ground, lettering and copyright line, read from the game's files; the tabs and `Start` are the title menu's boxes with the port's orange light, and `Start` flashes as the title's buttons do) over the Pause Panel's screen (honeycomb, warning-stripe head, capitals, orange line work). Its text is set in a plain sans-serif face (Tahoma, Verdana), headings and plates included, which reads more easily than the panel's serif; only the stand-in for the logo, when the logo picture is missing, keeps the serif. About shows the Flowchart, the Hint page and the wide layout with a picture each, taken from the port in Chapters 1 and 2 ([public/img](public/img)). Its text is page text, in English, Russian and Japanese: it wraps, scrolls, the GitHub link works and the tabs, language choice and `Start` work from the keyboard. The language picked there is the game's, and once the game has been started from Play, the page opens on Play next time.
+  - Start page ([public/js/front.js](public/js/front.js)): a browser lets a page make sound only after a click, so instead of starting by itself as the original does, the page opens on three tabs, About, Download (not in the apps) and Play, and `Start` on Play is that click. It is dressed as the title screen (its own ground, lettering and copyright line, read from the game's files; the tabs and `Start` are the title menu's boxes with the port's orange light, and `Start` flashes as the title's buttons do) over the Pause Panel's screen (honeycomb, warning-stripe head, capitals, orange line work). Its text is set in a plain sans-serif face (Tahoma, Verdana), headings and plates included, which reads more easily than the panel's serif; only the stand-in for the logo, when the logo picture is missing, keeps the serif. About shows the Flowchart, the Hint page and the wide layout with a picture each, taken from the port in Chapters 1 and 2 ([public/img](public/img)). Its text is page text, in English, Russian and Japanese: it wraps, scrolls, the GitHub link works and the tabs, language choice and `Start` work from the keyboard. The language picked there is the game's, and once the game has been started from Play, the page opens on Play next time.
   - Chapter/Ending Jump lists only what has been played: a chapter shows once the story has been at or past it, an ending once it has been played, and the rest read "Not yet read". Saves made before this count too, and the record travels with exported saves. The "(EN)" mark on the 2006 bonus chapters (no Russian lines) shows only in Russian.
   - Flowchart (Pause Panel → `FLOWCHART`, over the whole window; right click or `Esc` goes back): the chapters from the prologue to the climax with the five choice windows between them: Asuka's quiz, the Hakone date plan (its three stops as a grid of the places, the plan picked joined up; the plan and the choice after it change the date's scenes and one before the climax), the choice about the date with Mana, the corridor's (what Shinji thinks of doing, opened from the exploration's think menu), and the climax's four answers down to the endings. The answer the game being played picked is lit as the choice window's bar is, answers picked in some other game (or whose ending has been played) are outlined, and a blinking mark shows where the game is (beside a choice whose window is open, on the line after one it has gone past). A click on a choice goes back to it with its window open; a click on a chapter or an ending played jumps there. Picks are kept in saves and in the browser and travel with exported saves; for a game played before the flowchart was there, the date plan and the choice after it are read back from the game's own variables, while the quiz and the corridor leave nothing behind and show as passed with no answer lit. The rest of the exploration parts' look/move/think menus are not on it: what is picked there is only kept for that exploration, and every way through it leads on to the same scene.
   - Hint (Pause Panel → the `HINT` lamp key; the key again, right click or `Esc` goes back): the way on from where the game is. In an exploration it lists the fewest picks that take the story on, each as the menu's button (look, talk, think, move), the item of the list it opens (East, Unit-00 Cage…) and the place it leads to, from the place the game is at; with a menu or one of its lists open it starts from there. The exploration's script is run ahead on a copy of the game's variables (lines, sounds and films passed over, nothing shown), every pick tried, so what has already been looked at or talked about counts. In a story scene it says there is nothing to pick, and at a story's choice window that any answer goes on and the flowchart shows what each changes ([public/js/hint.js](public/js/hint.js)).

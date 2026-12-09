@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Girlfriend of Steel</string>
+    <string name="update_title">Version %1$s is out</string>
+    <string name="update_text">You have %1$s. Download the new version and open the file to install it over this one. Your saves stay.</string>
+    <string name="update_get">Download</string>
+    <string name="update_later">Later</string>
+    <string name="save_failed">The save file could not be written</string>
+</resources>

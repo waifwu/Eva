@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Стальная подружка</string>
+    <string name="update_title">Вышла версия %1$s</string>
+    <string name="update_text">У вас %1$s. Скачайте новую версию и откройте файл, чтобы установить её поверх этой. Сохранения останутся.</string>
+    <string name="update_get">Скачать</string>
+    <string name="update_later">Позже</string>
+    <string name="save_failed">Не удалось записать файл сохранений</string>
+</resources>

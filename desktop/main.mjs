@@ -207,6 +207,8 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.setAppUserModelId(APP_ID);
+  // How the page knows it is in the app, which has no Download tab (public/js/site.js, inApp)
+  app.userAgentFallback = `${app.userAgentFallback} GirlfriendOfSteelApp/${app.getVersion()}`;
   app.on('second-instance', () => {
     if (!win) return;
     if (win.isMinimized()) win.restore();

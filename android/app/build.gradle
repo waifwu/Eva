@@ -1,0 +1,89 @@
+plugins {
+    id 'com.android.application'
+}
+
+// One version for both apps: they are released together, from desktop/package.json.
+def appVersion = new groovy.json.JsonSlurper().parse(rootProject.file('../desktop/package.json')).version as String
+def (major, minor, patch) = appVersion.tokenize('.').collect { it as int }
+
+// The game's files: the static copy that `npm run build:pages` writes in the folder above.
+def site = rootProject.file('../dist')
+// The app's icon is cut from the game's own picture (desktop/scripts/make-icon.mjs) and is not kept with the source.
+def icon = file('src/main/res/drawable-nodpi/ic_launcher_foreground.png')
+// The key that signs a release: keystore.properties, kept out of the source, names it (see the README).
+def keys = rootProject.file('keystore.properties')
+def key = new Properties()
+if (keys.exists()) keys.withInputStream { key.load(it) }
+
+android {
+    namespace 'date.ayanami.gos'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'date.ayanami.gos'
+        minSdk 26
+        targetSdk 36
+        versionCode major * 10000 + minor * 100 + patch
+        versionName appVersion
+    }
+
+    // The static copy is the app's assets as it stands: the page asks for /js/main.js and gets assets/js/main.js.
+    sourceSets.main.assets.srcDirs = [site]
+
+    androidResources {
+        // Stored whole, none packed smaller: almost all of it is pictures, films and sound that would not get
+        // smaller, and a file stored whole can be read from its middle, which a film needs.
+        noCompress ''
+        // the usual list, and the two files that are for the web host alone
+        ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:<dir>_*:!CVS:!thumbs.db:!picasa.ini:!*~:!_headers:!404.html'
+    }
+
+    signingConfigs {
+        release {
+            if (keys.exists()) {
+                storeFile rootProject.file(key.getProperty('storeFile'))
+                storePassword key.getProperty('storePassword')
+                keyAlias key.getProperty('keyAlias')
+                keyPassword key.getProperty('keyPassword')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            // without the key a release is built unsigned, and Android installs no unsigned app
+            signingConfig keys.exists() ? signingConfigs.release : null
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    lint {
+        checkReleaseBuilds false
+    }
+
+    // The same name in every release: the site's Download button is a link to the newest release's file of
+    // this name.
+    applicationVariants.configureEach { variant ->
+        variant.outputs.configureEach { output ->
+            output.outputFileName = variant.buildType.name == 'release' && variant.signingConfig != null
+                ? 'GirlfriendOfSteel.apk'
+                : "GirlfriendOfSteel-${variant.buildType.name}${variant.signingConfig == null ? '-unsigned' : ''}.apk"
+        }
+    }
+}
+
+tasks.named('preBuild') {
+    doFirst {
+        if (!new File(site, 'site.json').exists()) {
+            throw new GradleException("No static copy at ${site}. Run \"npm run build:pages\" in the folder above first.")
+        }
+        if (!icon.exists()) {
+            throw new GradleException("No icon at ${icon}. Run \"npm run icon\" in desktop/ first.")
+        }
+    }
+}

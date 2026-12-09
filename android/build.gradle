@@ -1,0 +1,4 @@
+// The Android app: the port's page in a window of its own, with the game's files inside (app/).
+plugins {
+    id 'com.android.application' version '8.12.0' apply false
+}

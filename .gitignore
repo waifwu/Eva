@@ -10,3 +10,4 @@ dist/
 desktop/release/
 desktop/build/
 desktop/dev-app-update.yml
+# the Android app (android/) has an ignore list of its own, with the signing key first on it

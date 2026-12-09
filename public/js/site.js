@@ -13,6 +13,12 @@ const site = await fetch('/site.json')
   .then((j) => (j ? readSite(j) : null))
   .catch(() => null);
 
+/**
+ * True inside the port's own apps (desktop/, android/). Each adds GirlfriendOfSteelApp/<its version> to the
+ * name its browser gives (navigator.userAgent), and that is how the page knows.
+ */
+export const inApp = /\bGirlfriendOfSteelApp\//.test(navigator.userAgent);
+
 /** True on a static copy, which comes with the game's files: the player brings no copy of the game. */
 export const staticCopy = site != null;
 

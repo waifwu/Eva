@@ -37,7 +37,9 @@ win:
 nsis:
   oneClick: true
   perMachine: false
-  artifactName: GirlfriendOfSteel-Setup-${version}.${ext}
+  # The same name in every release: the site's Download button is a link to the newest release's file of
+  # this name, and the updater looks for the last version's block map under it
+  artifactName: GirlfriendOfSteel-Setup.${ext}
   shortcutName: Girlfriend of Steel
   deleteAppDataOnUninstall: false     # the saves stay
 

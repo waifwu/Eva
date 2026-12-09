@@ -1,0 +1,12 @@
+# Gradle's own, and what it builds
+.gradle/
+build/
+app/build/
+# where the Android SDK is on this computer
+local.properties
+# the key that signs releases, and its passwords: never in the source
+keystore.properties
+*.keystore
+*.jks
+# the icon, cut from the game's own picture (desktop/scripts/make-icon.mjs)
+app/src/main/res/drawable-nodpi/ic_launcher_foreground.png

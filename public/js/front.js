@@ -1,7 +1,7 @@
 /**
  * The page the port opens on. A browser lets a page make sound only after a click, so the game cannot start
  * the moment the page opens as the original does on launch; this page is where that click is made. It has
- * three tabs: what the port is (About), the Windows app (Download) and Play, where the language is chosen and the
+ * three tabs: what the port is (About), the port's apps (Download; left out inside an app) and Play, where the language is chosen and the
  * game is started.
  *
  * It is dressed as the game's title screen and panels. The ground, the lettering and the copyright line are
@@ -17,16 +17,20 @@
  */
 import { panelWords, menuLabel } from './ui-words.js';
 import { letter } from './lettering.js';
-import { at, staticCopy } from './site.js';
+import { at, inApp, staticCopy } from './site.js';
 
-const TABS = ['about', 'download', 'play'];
+// an app has no Download tab: it is what the tab gives
+const TABS = inApp ? ['about', 'play'] : ['about', 'download', 'play'];
 const LANGS = ['en', 'ru', 'ja'];
 const LANG_NAMES = { en: 'English', ru: 'Русский', ja: '日本語' };
 const REPO = 'https://github.com/waifwu/Eva';
 const REPO_TEXT = 'github.com/waifwu/Eva';
-// The Windows app's newest release: its installer is the file there that ends in .exe (desktop/).
-const RELEASE = `${REPO}/releases/latest`;
-const RELEASE_TEXT = `${REPO_TEXT}/releases`;
+// The port's apps, each a file of the newest release under a name that stays the same from release to
+// release (desktop/, android/), so that its address here starts the download of the newest one.
+const RELEASE = `${REPO}/releases/latest/download`;
+const APPS = { windows: `${RELEASE}/GirlfriendOfSteel-Setup.exe`, android: `${RELEASE}/GirlfriendOfSteel.apk` };
+// an Android phone is shown its own app first
+const APP_ORDER = /Android/i.test(navigator.userAgent) ? ['android', 'windows'] : ['windows', 'android'];
 // Pictures of the port's three main extras, taken from the port early in the story (Chapters 1 and 2).
 const SHOTS = [
   { src: '/img/about-flowchart.webp', width: 768, height: 500 },
@@ -108,12 +112,19 @@ const WORDS = {
       source: 'Source code',
     },
     download: {
-      title: 'Windows app',
-      text: [
-        'The whole game in one installer, about 890 MB. It plays without a connection, keeps its saves on your computer and updates itself.',
-        'The installer is not signed, so Windows shows an "unknown publisher" notice the first time: choose More info, then Run anyway.',
-      ],
       get: 'Download',
+      apps: {
+        windows: {
+          title: 'Windows',
+          text: 'The whole game in one installer, about 890 MB. It plays without a connection, keeps its saves on your computer and updates itself.',
+          note: 'The installer is not signed, so Windows shows an "unknown publisher" notice the first time: choose More info, then Run anyway.',
+        },
+        android: {
+          title: 'Android',
+          text: 'The whole game in one app, about 790 MB, for Android 8 and later. It plays without a connection, keeps its saves on your phone and tells you when a newer version is out.',
+          note: 'It is installed from this file and not from a store, so Android asks you once to let your browser install apps.',
+        },
+      },
     },
     play: {
       language: 'Language',
@@ -209,12 +220,19 @@ const WORDS = {
       source: 'Исходный код',
     },
     download: {
-      title: 'Приложение для Windows',
-      text: [
-        'Вся игра в одном установщике, около 890 МБ. Работает без подключения к интернету, хранит сохранения на вашем компьютере и обновляется само.',
-        'Установщик не подписан, поэтому в первый раз Windows покажет предупреждение о неизвестном издателе: нажмите «Подробнее», затем «Выполнить в любом случае».',
-      ],
       get: 'Скачать',
+      apps: {
+        windows: {
+          title: 'Windows',
+          text: 'Вся игра в одном установщике, около 890 МБ. Работает без подключения к интернету, хранит сохранения на вашем компьютере и обновляется само.',
+          note: 'Установщик не подписан, поэтому в первый раз Windows покажет предупреждение о неизвестном издателе: нажмите «Подробнее», затем «Выполнить в любом случае».',
+        },
+        android: {
+          title: 'Android',
+          text: 'Вся игра в одном приложении, около 790 МБ, для Android 8 и новее. Работает без подключения к интернету, хранит сохранения на вашем телефоне и сообщает, когда выходит новая версия.',
+          note: 'Приложение устанавливается из этого файла, а не из магазина, поэтому Android один раз попросит разрешить браузеру установку приложений.',
+        },
+      },
     },
     play: {
       language: 'Язык',
@@ -310,12 +328,19 @@ const WORDS = {
       source: 'ソースコード',
     },
     download: {
-      title: 'Windowsアプリ',
-      text: [
-        'ゲーム全体をひとつのインストーラーに収めています（約890 MB）。インターネットに接続しなくても遊べ、セーブデータはお使いのパソコンに保存され、アプリは自動で更新されます。',
-        'インストーラーは署名されていないため、初回はWindowsが「不明な発行元」の警告を表示します。「詳細情報」を選び、「実行」を押してください。',
-      ],
       get: 'ダウンロード',
+      apps: {
+        windows: {
+          title: 'Windows',
+          text: 'ゲーム全体をひとつのインストーラーに収めています（約890 MB）。インターネットに接続しなくても遊べ、セーブデータはお使いのパソコンに保存され、アプリは自動で更新されます。',
+          note: 'インストーラーは署名されていないため、初回はWindowsが「不明な発行元」の警告を表示します。「詳細情報」を選び、「実行」を押してください。',
+        },
+        android: {
+          title: 'Android',
+          text: 'ゲーム全体をひとつのアプリに収めています（約790 MB、Android 8以降）。インターネットに接続しなくても遊べ、セーブデータはお使いのスマートフォンに保存され、新しいバージョンが出るとお知らせします。',
+          note: 'ストアではなくこのファイルからインストールするため、初回はAndroidがブラウザーによるアプリのインストールの許可を求めます。',
+        },
+      },
     },
     play: {
       language: '言語',
@@ -577,14 +602,19 @@ export class FrontPage {
   }
 
   _download() {
-    return el('div', { class: 'front-download' },
-      el('section', { class: 'front-sect' },
-        this._sectTitle('download.title'),
-        el('p', { class: 'front-body', k: 'download.text.0' }),
-        el('p', { class: 'front-note', k: 'download.text.1' }),
-        el('a', { class: 'front-node front-source', href: RELEASE, target: '_blank', rel: 'noopener' },
-          el('span', { class: 'front-tag', k: 'download.get' }),
-          el('span', { class: 'front-source-url' }, RELEASE_TEXT))));
+    // Each app's box is a link to its file: a click starts the download, and the page stays as it is.
+    return el('div', { class: 'front-download' }, APP_ORDER.map((app) => {
+      const title = this._sectTitle(`download.apps.${app}.title`);
+      title.id = `front-app-${app}`;
+      return el('section', { class: 'front-sect' },
+        title,
+        el('p', { class: 'front-body', k: `download.apps.${app}.text` }),
+        el('p', { class: 'front-note', k: `download.apps.${app}.note` }),
+        el('a', {
+          class: 'front-box front-get', id: `front-get-${app}`, href: APPS[app], download: '',
+          'aria-labelledby': `front-get-${app} front-app-${app}`,
+        }, el('span', { class: 'front-box-label', k: 'download.get' })));
+    }));
   }
 
   _play() {

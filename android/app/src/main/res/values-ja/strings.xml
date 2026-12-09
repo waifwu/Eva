@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">鋼鉄のガールフレンド</string>
+    <string name="update_title">バージョン %1$s が公開されました</string>
+    <string name="update_text">現在のバージョンは %1$s です。新しいバージョンをダウンロードしてファイルを開くと、このアプリに上書きインストールされます。セーブデータはそのまま残ります。</string>
+    <string name="update_get">ダウンロード</string>
+    <string name="update_later">あとで</string>
+    <string name="save_failed">セーブデータを書き出せませんでした</string>
+</resources>
