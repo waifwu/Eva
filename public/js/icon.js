@@ -1,12 +1,12 @@
 /**
- * The page's icon: Rei's head, cut from the game's own picture of her face in the plug suit (rei1b, of the
+ * The page's icon: Rei's face, cut from the game's own picture of her face in the plug suit (rei1b, of the
  * 455 x 512 set), as the rest of the game's pictures come from the game's files. Made in the page, so the
  * port carries no copy of it: the tab's icon, and the one a phone puts on its home screen.
  */
 import { at } from './site.js';
 
 const FACE = 'rei1b';
-const CROP = { x: 35, y: 2, size: 340 }; // the head with its hair clips, down to the chin
+const CROP = { x: 120, y: 125, size: 230 }; // the face, from the fringe to the chin
 
 function linkTo(rel, href) {
   let link = document.querySelector(`link[rel="${rel}"]`);
