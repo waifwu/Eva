@@ -41,6 +41,7 @@ const QUALITY_CHOICES = { faceScale: 4 };
 
 const state = {
   lang: 'en', // 'en' | 'ru' | 'ja'
+  langChosen: false,     // the player picked the language; until then it is the device's (deviceLanguage)
   timingMode: 'click', // 'sync' | 'click': Click unless the player chose Voice Sync
   showJpSub: false,
   wide: true,            // the port's wide layout: the picture enlarged, the line on it
@@ -95,13 +96,27 @@ function applyLayout() {
   stageFrame.classList.toggle('wide', state.wide);
 }
 
+/** The language the device is set to, where the port has it: Russian or Japanese, and English for any other. */
+function deviceLanguage() {
+  const first = (typeof navigator !== 'undefined' && ((navigator.languages && navigator.languages[0]) || navigator.language)) || '';
+  const tag = String(first).toLowerCase().split('-')[0];
+  return tag === 'ru' || tag === 'ja' ? tag : 'en';
+}
+
 // ---- Persistence Helpers ----
 function loadSettings() {
+  // The page opens in the device's language until the player picks one; a pick is kept and stays.
+  state.lang = deviceLanguage();
   try {
     const raw = localStorage.getItem(STORAGE_SETTINGS);
     if (!raw) return;
     const s = JSON.parse(raw);
-    if (['en', 'ru', 'ja'].includes(s.lang)) state.lang = s.lang;
+    // Settings kept before the page followed the device always named a language, English unless another
+    // was picked: there only Russian and Japanese are known to be picks.
+    if (['en', 'ru', 'ja'].includes(s.lang) && (s.langChosen === true || s.lang !== 'en')) {
+      state.lang = s.lang;
+      state.langChosen = true;
+    }
     if (['sync', 'click'].includes(s.timingMode)) state.timingMode = s.timingMode;
     if (typeof s.showJpSub === 'boolean') state.showJpSub = s.showJpSub;
     if (typeof s.wide === 'boolean') state.wide = s.wide;
@@ -133,7 +148,8 @@ function store(key, value) {
 
 function saveSettings() {
   store(STORAGE_SETTINGS, JSON.stringify({
-    lang: state.lang,
+    lang: state.langChosen ? state.lang : undefined,
+    langChosen: state.langChosen,
     timingMode: state.timingMode,
     showJpSub: state.showJpSub,
     wide: state.wide,
@@ -1291,8 +1307,9 @@ function hintRows() {
 }
 
 // ---- UI Language Refresh ----
-function applyLanguage(newLang) {
+function applyLanguage(newLang, chosen = true) {
   state.lang = newLang;
+  if (chosen) state.langChosen = true;
   stage.setLanguage(newLang);
   vm.lang = newLang;
   saveSettings();
@@ -1571,6 +1588,7 @@ function bindEvents() {
 async function init() {
   setIcon().catch(() => {}); // Rei's face as the page's icon (icon.js)
   loadSettings();
+  document.documentElement.lang = state.lang;
   applyLayout();
   applyFont();
   loadAlbum();
@@ -1598,7 +1616,7 @@ async function init() {
         bindEvents();
         bound = true;
       }
-      applyLanguage(state.lang);
+      applyLanguage(state.lang, false);
       loadChoices();
     })();
     ready = p;
@@ -1618,6 +1636,7 @@ async function init() {
       } else {
         // the game's lists are still coming in: they take the language up when they are in
         state.lang = lang;
+        state.langChosen = true;
         saveSettings();
         front.setLanguage(lang);
       }

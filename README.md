@@ -6,7 +6,7 @@ A zero-dependency browser port of **Neon Genesis Evangelion: Girlfriend of Steel
 
 **Play it at [ayanami.date](https://ayanami.date).** There is nothing to download or install, and no copy of the game is needed: the site serves the port together with the game's pictures, sound and scripts. It plays in a desktop browser and on phones and tablets, where every control has a gesture ([Controls](#controls)).
 
-The page opens on three tabs: `About` (what the port is, what it adds and how it is built), `Download` (nothing yet) and `Play`, where you pick the language and press `Start`. `#about`, `#download` and `#play` at the end of the address open a tab directly. Saves and settings are kept in the browser; the Pause Panel exports saves to a file and imports them again, to move them to another browser.
+The page opens on three tabs: `About` (what the port is, what it adds and how it is built), `Download` (the [Windows app](https://github.com/waifwu/Eva/releases/latest), the whole game in one installer that plays without a connection and updates itself) and `Play`, where you pick the language and press `Start`. The page, and the Windows app with it, opens in Russian or Japanese on a device set to that language and in English on any other; a language picked on the page is kept from then on. `#about`, `#download` and `#play` at the end of the address open a tab directly. Saves and settings are kept in the browser; the Pause Panel exports saves to a file and imports them again, to move them to another browser.
 
 ## Controls
 - **Click / `Space` / `Enter`**: Advance dialogue or skip wait

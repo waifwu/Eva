@@ -1,7 +1,7 @@
 /**
  * The page the port opens on. A browser lets a page make sound only after a click, so the game cannot start
  * the moment the page opens as the original does on launch; this page is where that click is made. It has
- * three tabs: what the port is (About), downloads (none yet) and Play, where the language is chosen and the
+ * three tabs: what the port is (About), the Windows app (Download) and Play, where the language is chosen and the
  * game is started.
  *
  * It is dressed as the game's title screen and panels. The ground, the lettering and the copyright line are
@@ -24,6 +24,9 @@ const LANGS = ['en', 'ru', 'ja'];
 const LANG_NAMES = { en: 'English', ru: 'Русский', ja: '日本語' };
 const REPO = 'https://github.com/waifwu/Eva';
 const REPO_TEXT = 'github.com/waifwu/Eva';
+// The Windows app's newest release: its installer is the file there that ends in .exe (desktop/).
+const RELEASE = `${REPO}/releases/latest`;
+const RELEASE_TEXT = `${REPO_TEXT}/releases`;
 // Pictures of the port's three main extras, taken from the port early in the story (Chapters 1 and 2).
 const SHOTS = [
   { src: '/img/about-flowchart.webp', width: 768, height: 500 },
@@ -104,7 +107,14 @@ const WORDS = {
       ],
       source: 'Source code',
     },
-    download: { empty: 'Nothing to download yet.' },
+    download: {
+      title: 'Windows app',
+      text: [
+        'The whole game in one installer, about 890 MB. It plays without a connection, keeps its saves on your computer and updates itself.',
+        'The installer is not signed, so Windows shows an "unknown publisher" notice the first time: choose More info, then Run anyway.',
+      ],
+      get: 'Download',
+    },
     play: {
       language: 'Language',
       langs: {
@@ -198,7 +208,14 @@ const WORDS = {
       ],
       source: 'Исходный код',
     },
-    download: { empty: 'Скачивать пока нечего.' },
+    download: {
+      title: 'Приложение для Windows',
+      text: [
+        'Вся игра в одном установщике, около 890 МБ. Работает без подключения к интернету, хранит сохранения на вашем компьютере и обновляется само.',
+        'Установщик не подписан, поэтому в первый раз Windows покажет предупреждение о неизвестном издателе: нажмите «Подробнее», затем «Выполнить в любом случае».',
+      ],
+      get: 'Скачать',
+    },
     play: {
       language: 'Язык',
       langs: {
@@ -292,7 +309,14 @@ const WORDS = {
       ],
       source: 'ソースコード',
     },
-    download: { empty: 'ダウンロードできるものはまだありません。' },
+    download: {
+      title: 'Windowsアプリ',
+      text: [
+        'ゲーム全体をひとつのインストーラーに収めています（約890 MB）。インターネットに接続しなくても遊べ、セーブデータはお使いのパソコンに保存され、アプリは自動で更新されます。',
+        'インストーラーは署名されていないため、初回はWindowsが「不明な発行元」の警告を表示します。「詳細情報」を選び、「実行」を押してください。',
+      ],
+      get: 'ダウンロード',
+    },
     play: {
       language: '言語',
       langs: {
@@ -553,7 +577,14 @@ export class FrontPage {
   }
 
   _download() {
-    return el('div', { class: 'front-download' }, el('p', { class: 'front-empty', k: 'download.empty' }));
+    return el('div', { class: 'front-download' },
+      el('section', { class: 'front-sect' },
+        this._sectTitle('download.title'),
+        el('p', { class: 'front-body', k: 'download.text.0' }),
+        el('p', { class: 'front-note', k: 'download.text.1' }),
+        el('a', { class: 'front-node front-source', href: RELEASE, target: '_blank', rel: 'noopener' },
+          el('span', { class: 'front-tag', k: 'download.get' }),
+          el('span', { class: 'front-source-url' }, RELEASE_TEXT))));
   }
 
   _play() {
