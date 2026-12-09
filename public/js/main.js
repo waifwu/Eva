@@ -578,6 +578,8 @@ const vm = new ScriptVM({
   stage,
   audio,
   callbacks: {
+    // the System Settings screen's row, the port's in place of the original's
+    systemSettings: { groups: systemGroups },
     onDialogue(dlg) {
       state.currentDialogue = dlg;
       state.backlog.push({ ...dlg, ts: Date.now() });
@@ -738,9 +740,15 @@ async function quickLoad() {
 }
 
 // ---- Full screen ----
+// Only in a click: a browser lets a page go full screen nowhere else.
+function setFullScreen(on) {
+  if (on === Boolean(document.fullscreenElement)) return;
+  if (on) frame.requestFullscreen?.().catch(() => {});
+  else document.exitFullscreen().catch(() => {});
+}
+
 function toggleFullScreen() {
-  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-  else frame.requestFullscreen?.().catch(() => {});
+  setFullScreen(!document.fullscreenElement);
 }
 
 // ---- The pause panel ----
@@ -814,6 +822,25 @@ function setVolume(key, v) {
   saveSettings();
 }
 
+// The settings the pause panel and the System Settings screen share
+function setFont(key) {
+  state.font = key;
+  saveSettings();
+  applyFont();
+}
+
+function setPacing(mode) {
+  state.timingMode = mode;
+  vm.timingMode = mode;
+  saveSettings();
+}
+
+function setWide(wide) {
+  state.wide = wide;
+  applyLayout();
+  saveSettings();
+}
+
 // Save files out and in, as one JSON file
 function exportSaves() {
   const flow = { picked: state.flow.picked, snaps: state.flow.snaps };
@@ -860,6 +887,51 @@ async function importSaves(file) {
     stage.pause.note(t('badFile'));
   }
   stage.pause.refresh();
+}
+
+// ---- The System Settings screen (system01) ----
+// The port's row in place of the original's Resolution and Face Size: Volume, Language, Visual Settings and
+// Game Settings, each a list of the screen's own kind (vm.js, _systemSettings); Volume's boxes hold the pause
+// panel's gauges. The boxes are named in English, as the original letters its boxes in every language
+// (ui-words.js has them in Russian); the values are in the reader's language, as the original's Face Size
+// list is in Japanese. Face Size stays the script's own list, with a face to judge it by. A list's items go
+// up from Return in the order given.
+function systemGroups() {
+  const volume = (key, label) => ({ label, value: () => state.volumes[key], set: (v) => setVolume(key, v) });
+  // a setting of a few values, each with its word
+  const choice = (label, values, current, set) => ({
+    label,
+    values: () => values.map(([v, word]) => ({ label: t(word), on: current() === v })),
+    pick: (i) => { if (values[i][0] !== current()) set(values[i][0]); },
+  });
+  return [
+    // the pause panel's order, read down: Voice at the top
+    { label: 'Volume', gauges: [volume('se', 'Sound Effects'), volume('bgm', 'Music'), volume('voice', 'Voice')] },
+    {
+      label: 'Language',
+      values: () => LANG_ORDER.map((l) => ({ label: LANG_NAMES[l], on: state.lang === l })),
+      pick: (i) => { if (LANG_ORDER[i] !== state.lang) applyLanguage(LANG_ORDER[i]); },
+    },
+    {
+      label: 'Visual Settings',
+      items: [
+        choice('Font', FONT_KEYS.map((k) => [k, FONT_WORDS[k]]), () => state.font, setFont),
+        {
+          ...choice('Full Screen', [[true, 'on'], [false, 'off']], () => Boolean(document.fullscreenElement), setFullScreen),
+          pick: null,
+          now: (i) => setFullScreen(i === 0),
+        },
+        { label: 'Face Size', script: 'Face Size' },
+      ],
+    },
+    {
+      label: 'Game Settings',
+      items: [
+        choice('Dialogue Pacing', [['sync', 'paceSync'], ['click', 'paceClick']], () => state.timingMode, setPacing),
+        choice('Layout', [[true, 'layoutWide'], [false, 'layoutOriginal']], () => state.wide, setWide),
+      ],
+    },
+  ];
 }
 
 const upper = (s) => (state.lang === 'ja' ? String(s) : String(s).toLocaleUpperCase(state.lang));
@@ -1041,7 +1113,7 @@ const pauseModel = {
         {
           label: upper(t('timingMode')),
           value: upper(t(state.timingMode === 'sync' ? 'paceSync' : 'paceClick')),
-          act: () => { state.timingMode = state.timingMode === 'sync' ? 'click' : 'sync'; vm.timingMode = state.timingMode; saveSettings(); },
+          act: () => setPacing(state.timingMode === 'sync' ? 'click' : 'sync'),
         },
         {
           label: upper(t('jpLine')),
@@ -1054,7 +1126,7 @@ const pauseModel = {
           label: upper(t('font')),
           value: upper(t(FONT_WORDS[state.font])),
           valueFont: fontFamily(state.font),
-          act: () => { state.font = FONT_KEYS[(FONT_KEYS.indexOf(state.font) + 1) % FONT_KEYS.length]; saveSettings(); applyFont(); },
+          act: () => setFont(FONT_KEYS[(FONT_KEYS.indexOf(state.font) + 1) % FONT_KEYS.length]),
         },
         gauge('voice', 'voiceVolume'),
         gauge('bgm', 'bgmVolume'),
@@ -1063,7 +1135,7 @@ const pauseModel = {
         {
           label: upper(t('layout')),
           value: upper(t(state.wide ? 'layoutWide' : 'layoutOriginal')),
-          act: () => { state.wide = !state.wide; applyLayout(); saveSettings(); },
+          act: () => setWide(!state.wide),
         },
       ];
     }
@@ -1197,7 +1269,10 @@ function bindEvents() {
 
   // Full screen. The original draws a strip at the top of the picture there, with quit and back to a
   // window; the port leaves it out: both are in the pause panel.
-  document.addEventListener('fullscreenchange', () => stage.pause.refresh());
+  document.addEventListener('fullscreenchange', () => {
+    stage.pause.refresh();
+    vm.settingsChanged();
+  });
 
   // The pause panel: Esc, or the tab that comes down when the pointer is at the top of the window
   stage.pause.model = pauseModel;

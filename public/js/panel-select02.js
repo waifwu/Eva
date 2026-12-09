@@ -31,7 +31,13 @@ const GLOW = {
 // wide, "System Settings" 139.3, capitals 16 high).
 const TEXT = { fontPx: 21.54, spacing: -1, pad: 8 }; // pad: the least room left and right of a label in its box
 const CJK = /[\u3000-\u30ff\u3400-\u9fff\uff00-\uffef]/;
+// The port's gauge in a box (System Settings, Volume): the pause panel's, 20 steps of 5 % in its orange, the
+// label left of it and the level right of it. The boxes of such a list grow to hold all three side by side.
+// `grab`: how far outside the gauge a press still takes it.
+const GAUGE = { w: 200, h: 16, segs: 20, gap: 20, numW: 44, on: '#f39800', off: '#3a2200', grab: 10 };
 const FONT_LATIN = 'Tahoma, Verdana, "DejaVu Sans", Arial';
+
+const clamp01 = (v) => Math.min(1, Math.max(0, Number(v) || 0));
 
 /**
  * Length of a text in Shift-JIS bytes, which is how the original measures its labels. Cyrillic counts one
@@ -105,16 +111,21 @@ export class Select02 {
 
   /**
    * Opens the menu and resolves with the number of the chosen item (1 for the first), or 999 for a right
-   * click when `cancel` is allowed. It opens at once, with no animation.
+   * click when `cancel` is allowed. It opens at once, with no animation. `now`, the port's, hears of a left
+   * click on an item in the click itself, with the item's number: what a browser allows only there.
+   * `gauges`, the port's too: for each item null or { value 0..1, set(v) }; such an item carries a gauge,
+   * which a click or a drag sets at once, and the list stays up.
    */
-  async open(labels, { cancel = false } = {}) {
+  async open(labels, { cancel = false, now = null, gauges = null } = {}) {
     this.abort();
     await this._wantArt();
     const source = labels.slice(0, 40).map((s) => String(s ?? ''));
     const items = source.map((s) => menuLabel(s, this.host.lang));
     return new Promise((resolve) => {
       this.cur = {
-        source, items, cancel, resolve,
+        source, items, cancel, resolve, now, nowAt: -1,
+        gauges: gauges ? source.map((_, i) => (gauges[i] ? { value: clamp01(gauges[i].value), set: gauges[i].set } : null)) : null,
+        drag: -1,
         bc: items.reduce((m, s) => Math.max(m, sjisBytes(s)), 0),
         x0: this.x0, y0: this.y0, style: { ...this.style }, pitch: this.pitch,
         hover: -1, click: null, result: 0, blink: -1,
@@ -164,7 +175,7 @@ export class Select02 {
     let px = TEXT.fontPx;
     let widths = measure(px);
     let k = m.bc >= 14 ? m.bc - 13 : 0;
-    while (room(k) < Math.max(0, ...widths)) k++;
+    while (room(k) < Math.max(0, ...widths, this._gaugeRoom(m, widths))) k++;
     let pitch = 0;
     if (m.style.a === 1) {
       pitch = m.style.b + 200;
@@ -181,6 +192,35 @@ export class Select02 {
     const frame = this._framePieces(k);
     m.lay = { key, px, widths, frame, well: this._well(frame), w: this._boxWidth(k), pitch };
     return m.lay;
+  }
+
+  /** How wide the well's inside must be for the gauge items: the longest of their labels, a gauge, a level. */
+  _gaugeRoom(m, widths) {
+    if (!m.gauges) return 0;
+    const label = Math.max(0, ...widths.filter((_, i) => m.gauges[i]));
+    return label + GAUGE.gap + GAUGE.w + GAUGE.gap + GAUGE.numW;
+  }
+
+  /** Where item i's gauge is, in the window: right of its label, the level right of it. */
+  _gaugeRect(m, i) {
+    const { well } = this._layout(m);
+    const it = this._item(m, i);
+    const right = it.x + well.x + well.w - TEXT.pad - GAUGE.numW - GAUGE.gap;
+    return { x: right - GAUGE.w, y: it.y + well.y + (well.h - GAUGE.h) / 2, w: GAUGE.w, h: GAUGE.h };
+  }
+
+  /** Sets item i's gauge from the pointer; a press must be on it (or near), a drag counts anywhere. */
+  _gaugeSet(m, i, strict) {
+    const g = this._gaugeRect(m, i);
+    const { x } = this.host.mouse;
+    if (strict && (x < g.x - GAUGE.grab || x > g.x + g.w + GAUGE.grab)) return false;
+    const v = clamp01(Math.round(((x - g.x) / g.w) * GAUGE.segs) / GAUGE.segs);
+    const gauge = m.gauges[i];
+    if (v !== gauge.value) {
+      gauge.value = v;
+      if (gauge.set) gauge.set(v);
+    }
+    return true;
   }
 
   _boxWidth(k) {
@@ -227,13 +267,31 @@ export class Select02 {
   pointerDown(button) {
     const m = this.cur;
     if (!m) return false;
-    if (m.blink < 0 && !m.click) m.click = button === 2 ? 'right' : 'left';
+    if (m.blink < 0 && !m.click) {
+      const at = button === 0 && m.gauges ? this._hoverAt(m) : -1;
+      if (at >= 0 && m.gauges[at]) {
+        // a box with a gauge is not picked: the gauge takes the press, and a drag goes on setting it
+        if (this._gaugeSet(m, at, true)) m.drag = at;
+        return true;
+      }
+      m.click = button === 2 ? 'right' : 'left';
+      if (button === 0 && m.now) {
+        // the item acted on now is the one picked, wherever the pointer is by the next frame
+        m.nowAt = this._hoverAt(m);
+        if (m.nowAt >= 0) m.now(m.nowAt + 1);
+      }
+    }
     return true;
+  }
+
+  pointerUp(button) {
+    if (button === 0 && this.cur) this.cur.drag = -1;
   }
 
   step() {
     const m = this.cur;
     if (!m) return;
+    if (m.drag >= 0 && m.blink < 0) this._gaugeSet(m, m.drag, false);
     if (m.blink >= 0) {
       // the bar shows the second picture for 10 frames, the first for 10, the second for 10, the first
       // for one, and the menu closes in the frame after that
@@ -243,7 +301,8 @@ export class Select02 {
     const click = m.click;
     m.click = null;
     // the item under the pointer is found first, so a click counts where the pointer is now
-    m.hover = this._hoverAt(m);
+    m.hover = click === 'left' && m.nowAt >= 0 ? m.nowAt : this._hoverAt(m);
+    m.nowAt = -1;
     if (click === 'left' && m.hover >= 0) {
       m.result = m.hover + 1;
       m.blink = 0;
@@ -383,19 +442,47 @@ export class Select02 {
         const box = ctx.measureText(label);
         rise = box.actualBoundingBoxAscent - box.actualBoundingBoxDescent;
       }
-      const x = Math.round(wx + (well.w - lay.widths[i]) / 2);
+      const gauge = m.gauges && m.gauges[i];
+      const x = Math.round(gauge ? wx + TEXT.pad : wx + (well.w - lay.widths[i]) / 2);
       const base = Math.round(wy + (well.h + rise) / 2);
       ctx.save();
       ctx.beginPath();
       ctx.rect(wx, wy, well.w, well.h);
       ctx.clip();
-      let pen = x;
-      for (const ch of label) {
-        ctx.fillText(ch, pen, base);
-        pen += ctx.measureText(ch).width + TEXT.spacing;
+      this._letters(ctx, label, x, base);
+      if (gauge) {
+        this._paintGauge(ctx, this._gaugeRect(m, i), gauge.value);
+        const level = String(Math.round(gauge.value * 100));
+        this._letters(ctx, level, Math.round(wx + well.w - TEXT.pad - this._labelWidth(ctx, level)), Math.round(wy + (well.h + cap) / 2));
       }
       ctx.restore();
     }
     ctx.restore();
+  }
+
+  /** Lettering as the labels are set: letter by letter, each one pixel closer to the last. */
+  _letters(ctx, s, x, base) {
+    let pen = x;
+    for (const ch of s) {
+      ctx.fillText(ch, pen, base);
+      pen += ctx.measureText(ch).width + TEXT.spacing;
+    }
+  }
+
+  /** A gauge as the pause panel draws its own: slanted steps, lit up to the level. */
+  _paintGauge(ctx, g, value) {
+    const on = Math.round(value * GAUGE.segs);
+    const sw = g.w / GAUGE.segs;
+    const fill = ctx.fillStyle;
+    for (let s = 0; s < GAUGE.segs; s++) {
+      ctx.fillStyle = s < on ? GAUGE.on : GAUGE.off;
+      ctx.beginPath();
+      ctx.moveTo(g.x + s * sw + 4, g.y);
+      ctx.lineTo(g.x + s * sw + sw + 1, g.y);
+      ctx.lineTo(g.x + s * sw + sw - 3, g.y + g.h);
+      ctx.lineTo(g.x + s * sw, g.y + g.h);
+      ctx.fill();
+    }
+    ctx.fillStyle = fill;
   }
 }

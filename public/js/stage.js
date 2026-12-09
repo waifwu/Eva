@@ -331,6 +331,7 @@ export class StageRenderer extends StageCore {
   // ---------------------------------------------------------------- panels and the title's menu
 
   select02Open(labels, opts) { return this.select02.open(labels, opts); }
+  select02Relabel(labels) { this.select02.setLabels(labels); }
   select02Locate(x, y) { this.select02.locate(x, y); }
   select02Style(a, b, c) { this.select02.setStyle(a, b, c); }
   select02Message(name) { return this.select02.message(name); }
@@ -419,6 +420,7 @@ export class StageRenderer extends StageCore {
   pointerUp(ev) {
     const b = ev.button;
     this.pause.pointerUp(b);
+    this.select02.pointerUp(b);
     if (this._busy.album) this.album.pointerUp(b);
     // the panel must hear of every release while it is up, or a held scroll bar never lets go
     if (this.savePanel.visible) this.savePanel.pointerUp(b);

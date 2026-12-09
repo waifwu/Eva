@@ -170,9 +170,13 @@ const QUALITY = {
   faceScale: ['大', '中', '小', '極小'],
 };
 // The boxes of the settings row the port leaves out: it always shows the largest pictures, films and faces
-// (PICTURE_SET in stage-core.js, and the server's faces), so there is no texture size to choose.
+// (PICTURE_SET in stage-core.js, and the server's faces), so there is no texture size to choose. A page with
+// settings of its own (`systemSettings`) shows its row in place of the whole of this one.
 const FIXED_SETTINGS = new Set(['Event Texture Size', 'Face Texture Size']);
 const BACK_LABEL = '戻る'; // first item of each of those lists, fixed in the program (0x4efbe0)
+// Where the System Settings screen's lists stand, as its script places its own (system01: select02.locate 0,-50
+// and select02.style 2,0,0): a column from the bottom up, Return lowest.
+const SETTINGS_LIST = { x: 0, y: -50, style: [2, 0, 0] };
 // The select02 row shows these in the reader's language (ui-words.js), as it does the scripts' labels.
 // The scenes the 2006 edition added. The 1997 Russian translation has no lines for them, so in Russian the
 // story goes round them: a load of one goes on to the scene it would have led to, and a choice that leads
@@ -251,6 +255,10 @@ export class ScriptVM {
     // The Face Size setting, as an index into its list (the game keeps it in its ini file as FACE_SCALE,
     // one more than the index).
     this.quality = { faceScale: 2 };
+    // The System Settings screen as the port has it (_systemSettings): the group to come back into from the
+    // script's own Face Size list, and the list of a setting while it is up.
+    this._settingsBack = null;
+    this._settingsOpen = null;
   }
 
   setQuality(q) {
@@ -354,6 +362,8 @@ export class ScriptVM {
     this._gapClean = false;
     this.skipMode = false;
     this.onKeyJumpTarget = null;
+    this._settingsBack = null;
+    this._settingsOpen = null;
     this._clearWaiters();
     this.stage.releaseWaits();
     if (this.stage.abortUi) this.stage.abortUi();
@@ -800,6 +810,7 @@ export class ScriptVM {
           this.pc = 0;
           this.callStack = [];
           this.onKeyJumpTarget = null;
+          this._settingsBack = null;
           hadRecentDialogue = false;
           if (this.cb.onScript) this.cb.onScript(targetStem);
           continue;
@@ -825,6 +836,12 @@ export class ScriptVM {
           // the row of boxes of the title and settings screens; the list ends at the first empty label
           const blank = ins.options.findIndex((label) => !String(label ?? '').length);
           const all = (blank >= 0 ? ins.options.slice(0, blank) : ins.options).slice(0, 40).map(String);
+          if (this._isSettingsRow(all) && this.cb.systemSettings) {
+            const n = await this._systemSettings(all, token);
+            if (token !== this.runToken) return;
+            this.vars['select02.number'] = n;
+            continue;
+          }
           // the boxes shown, each with the number the script gives it
           const boxes = all.map((label, i) => ({ label, n: i + 1 })).filter((b) => !FIXED_SETTINGS.has(b.label.trim()));
           let r = await this._select02(boxes.map((b) => b.label), { cancel: ins.op === 'select02can' });
@@ -869,10 +886,14 @@ export class ScriptVM {
     }
   }
 
+  /** The running script's name, lower case and without its extension. */
+  _stemNow() {
+    return String(this.script?.stem || '').replace(/\.[^.]+$/, '').toLowerCase();
+  }
+
   /** The title menu's row, whose first box starts a new game (starmenu: `if select02.number==1` then the goto). */
   _isTitleStart() {
-    const stem = String(this.script?.stem || '').replace(/\.[^.]+$/, '').toLowerCase();
-    if (stem !== 'starmenu') return false;
+    if (this._stemNow() !== 'starmenu') return false;
     const next = this.script.instructions[this.pc + 1];
     return next?.op === 'goto' && next.target === '通常のゲームを始める';
   }
@@ -908,19 +929,124 @@ export class ScriptVM {
     return r === null || r === undefined ? 999 : r;
   }
 
-  /** One of the settings lists: "back" first, then the choices with the current one starred (0x41c0f0 on). */
+  /** The Face Size list: "back" first, then the sizes with the current one starred (0x41c0f0 on). */
   async _qualityList(kind, token) {
-    const names = kind === 'resolution' ? ['1024 x 666  '] : QUALITY[kind];
-    const current = kind === 'resolution' ? 0 : this.quality[kind];
+    const names = QUALITY[kind];
+    const current = this.quality[kind];
     const labels = [BACK_LABEL, ...names.map((n, i) => (i === current ? `${n} *` : n))];
-    const r = await this._select02(labels, { cancel: true, big: true });
+    const r = await this._select02(labels, { cancel: true });
     if (token !== this.runToken) return;
     if (r === 1 || r === 999 || r - 2 >= names.length) { this.vars['select02.number'] = 999; return; }
     this.vars['select02.number'] = r - 1;
-    if (kind === 'resolution') return; // the one size this port draws
     this.quality[kind] = r - 2;
     if (this.stage.setQuality) this.stage.setQuality(this.quality);
     if (this.cb.onQuality) this.cb.onQuality({ ...this.quality });
+  }
+
+  /** True for the row of the System Settings screen (system01). */
+  _isSettingsRow(labels) {
+    return this._stemNow() === 'system01' && labels.some((s) => s.trim() === 'Face Size');
+  }
+
+  /**
+   * The System Settings row as the port has it, from the page's `systemSettings`: a box for each group of
+   * settings, then the script's Return. A group opens a list of its settings, and a setting a list of its
+   * values (_settingsList), or the group is one list of gauges (Volume); Return or a right click goes back
+   * one step. Answers with a number of the
+   * script's own row: its Return's (or 999) to leave the screen, its Face Size's for the script's own list
+   * with Asuka's face to judge it by (after which the group comes up again), and 0, which no box of the
+   * script's has, for the row again (the script goes round to its top, which places the row anew).
+   */
+  async _systemSettings(row, token) {
+    const scriptNo = (label) => row.findIndex((s) => s.trim() === label) + 1;
+    const leave = (r) => (r === 999 ? 999 : scriptNo('Return') || 999);
+    let g = this._settingsBack;
+    this._settingsBack = null;
+    if (g === null) {
+      const groups = this.cb.systemSettings.groups();
+      const r = await this._select02([...groups.map((x) => x.label), 'Return'], { cancel: true });
+      if (token !== this.runToken) return 999;
+      if (r < 1 || r > groups.length) return leave(r);
+      g = r - 1;
+    }
+    const group = this.cb.systemSettings.groups()[g];
+    if (!group) return 0;
+    if (group.gauges) {
+      // each box a gauge that sets its level as it moves; the list stays up until Return
+      this._settingsPlace();
+      const gauges = group.gauges.map((x) => ({ value: x.value(), set: x.set }));
+      await this._select02([BACK_LABEL, ...group.gauges.map((x) => x.label)], { cancel: true, gauges: [null, ...gauges] });
+      return 0;
+    }
+    if (!group.items) {
+      await this._settingsList(g, null, token);
+      return 0;
+    }
+    for (;;) {
+      // asked for again each time round: the words follow the language
+      const items = this.cb.systemSettings.groups()[g].items;
+      this._settingsPlace();
+      const r = await this._select02([BACK_LABEL, ...items.map((x) => x.label)], { cancel: true });
+      if (token !== this.runToken) return 999;
+      if (r < 2 || r - 2 >= items.length) return 0;
+      const item = items[r - 2];
+      if (item.script) {
+        const n = scriptNo(item.script);
+        if (n) {
+          this._settingsBack = g;
+          return n;
+        }
+        continue;
+      }
+      await this._settingsList(g, r - 2, token);
+      if (token !== this.runToken) return 999;
+    }
+  }
+
+  /** The setting `i` of group `g` (or the group itself when `i` is null), as the page gives it now. */
+  _setting(g, i) {
+    const group = this.cb.systemSettings.groups()[g];
+    return i === null ? group : group?.items?.[i];
+  }
+
+  /** The labels of a setting's list: Return, then its values, the current one starred as the game marks it. */
+  _settingLabels(setting) {
+    return [BACK_LABEL, ...setting.values().map((v) => (v.on ? `${v.label} *` : v.label))];
+  }
+
+  /**
+   * One setting's list. A pick sets the value and the list comes again with the star moved, as the script's
+   * Face Size list does; Return or a right click closes it. A setting with `now` acts in the click itself
+   * (full screen, which a browser allows only there) rather than when the list has closed.
+   */
+  async _settingsList(g, i, token) {
+    for (;;) {
+      const setting = this._setting(g, i);
+      if (!setting) return;
+      const count = setting.values().length;
+      const now = setting.now ? (n) => { if (n >= 2 && n - 2 < count) setting.now(n - 2); } : null;
+      this._settingsOpen = { g, i };
+      this._settingsPlace();
+      const r = await this._select02(this._settingLabels(setting), { cancel: true, now });
+      this._settingsOpen = null;
+      if (token !== this.runToken) return;
+      if (r < 2 || r - 2 >= count) return;
+      if (setting.pick) setting.pick(r - 2);
+    }
+  }
+
+  /** A setting changed while its list is up (full screen left with the key): the star moves to it. */
+  settingsChanged() {
+    const at = this._settingsOpen;
+    if (!at || !this.stage.select02Relabel) return;
+    const setting = this._setting(at.g, at.i);
+    if (setting) this.stage.select02Relabel(this._settingLabels(setting));
+  }
+
+  /** The settings lists stand where the screen's script places its own; a menu that closes forgets its place. */
+  _settingsPlace() {
+    if (this.stage.select02Locate) this.stage.select02Locate(SETTINGS_LIST.x, SETTINGS_LIST.y);
+    if (this.stage.select02Style) this.stage.select02Style(...SETTINGS_LIST.style);
   }
 
   _numArg(arg) {
@@ -1686,9 +1812,13 @@ export class ScriptVM {
       if (this.stage.select02Message) await this.stage.select02Message(args[0] || '');
       return hadRecentDialogue;
     }
-    if (cmd === 'select02.Resolution' || cmd === 'select02.FaceScale') {
-      const kind = cmd === 'select02.Resolution' ? 'resolution' : 'faceScale';
-      await this._qualityList(kind, token);
+    if (cmd === 'select02.Resolution') {
+      // the port draws at one size and its settings row has no Resolution box: the list closes at once
+      this.vars['select02.number'] = 999;
+      return false;
+    }
+    if (cmd === 'select02.FaceScale') {
+      await this._qualityList('faceScale', token);
       return false;
     }
 

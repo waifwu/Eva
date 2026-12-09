@@ -5,12 +5,18 @@
  * the port's. A word with no entry for a language is shown as the game has it.
  */
 
-/** The labels of the select02 rows and lists, as the scripts and the settings lists give them. */
+/**
+ * The labels of the select02 rows and lists, as the scripts and the settings lists give them, and the boxes of
+ * the port's System Settings row (main.js, systemGroups), named in English like the original's.
+ */
 const MENU = {
   en: { '戻る': 'Return', '大': 'Large', '中': 'Medium', '小': 'Small', '極小': 'Tiny' },
   ru: {
     Start: 'Начать', Load: 'Загрузить', 'System Settings': 'Настройки', Album: 'Альбом', Exit: 'Выход',
-    Resolution: 'Разрешение', 'Face Size': 'Размер лиц', Return: 'Назад',
+    'Face Size': 'Размер лиц', Return: 'Назад',
+    Volume: 'Громкость', Language: 'Язык', 'Visual Settings': 'Графика', 'Game Settings': 'Игра',
+    Voice: 'Голоса', Music: 'Музыка', 'Sound Effects': 'Эффекты',
+    Font: 'Шрифт', 'Full Screen': 'Полный экран', 'Dialogue Pacing': 'Темп диалогов', Layout: 'Вид',
     '戻る': 'Назад', '大': 'Крупные', '中': 'Средние', '小': 'Мелкие', '極小': 'Очень мелкие',
   },
 };
