@@ -156,12 +156,25 @@ export class Select02 {
 
   // ---------------------------------------------------------------- layout
 
-  /** Width of a label as it is drawn: letter by letter, each one pixel closer to the last. */
-  _labelWidth(x, label) {
+  /**
+   * Width of a label as it is drawn: letter by letter, each one pixel closer to the last. With `adv`, a
+   * layout's kept letter widths, a letter is measured only the first time it is met.
+   */
+  _labelWidth(x, label, adv = null) {
     let w = 0;
     let n = 0;
-    for (const ch of label) { w += x.measureText(ch).width; n++; }
+    for (const ch of label) { w += adv ? this._advance(x, ch, adv) : x.measureText(ch).width; n++; }
     return n ? w + TEXT.spacing * (n - 1) : 0;
+  }
+
+  /** A letter's width in the font `ctx` is set to, measured once for a layout and kept in its `adv`. */
+  _advance(ctx, ch, adv) {
+    let w = adv.get(ch);
+    if (w === undefined) {
+      w = ctx.measureText(ch).width;
+      adv.set(ch, w);
+    }
+    return w;
   }
 
   /**
@@ -172,7 +185,8 @@ export class Select02 {
    */
   _layout(m) {
     // measured again once a web font has come in, or the labels would sit by the fallback's widths
-    const key = `${this._font()}|${document.fonts ? document.fonts.status : ''}`;
+    // (a face added to the page counts too: the letters' kept widths are measured with the layout's faces)
+    const key = `${this._font()}|${document.fonts ? `${document.fonts.status}|${document.fonts.size}` : ''}`;
     if (m.lay && m.lay.key === key) return m.lay;
     const x = this._measure;
     const measure = (px) => {
@@ -198,7 +212,9 @@ export class Select02 {
       pitch = Math.max(pitch, Math.ceil(this._boxWidth(k) - 1));
     }
     const frame = this._framePieces(k);
-    m.lay = { key, px, widths, frame, well: this._well(frame), w: this._boxWidth(k), pitch };
+    // what paint measures in the lettering's font is kept with the layout, so a frame measures nothing
+    // again: the height of a capital, each Japanese label's own rise, and every letter's width
+    m.lay = { key, px, widths, frame, well: this._well(frame), w: this._boxWidth(k), pitch, cap: null, rise: [], adv: new Map() };
     return m.lay;
   }
 
@@ -459,7 +475,8 @@ export class Select02 {
     ctx.fillStyle = '#fff';
     // Latin lettering is centred on its capitals, so the labels of a row share one line whatever their
     // ascenders and descenders; a label in Japanese is centred on its own outline
-    const cap = ctx.measureText('H').actualBoundingBoxAscent;
+    if (lay.cap === null) lay.cap = ctx.measureText('H').actualBoundingBoxAscent;
+    const cap = lay.cap;
     for (let i = 0; i < n; i++) {
       // in the middle of the well, both ways, on whole pixels
       const label = m.items[i];
@@ -468,8 +485,11 @@ export class Select02 {
       const wy = it.y + well.y;
       let rise = cap;
       if (CJK.test(label)) {
-        const box = ctx.measureText(label);
-        rise = box.actualBoundingBoxAscent - box.actualBoundingBoxDescent;
+        if (lay.rise[i] === undefined) {
+          const box = ctx.measureText(label);
+          lay.rise[i] = box.actualBoundingBoxAscent - box.actualBoundingBoxDescent;
+        }
+        rise = lay.rise[i];
       }
       const gauge = m.gauges && m.gauges[i];
       const x = Math.round(gauge ? wx + TEXT.pad : wx + (well.w - lay.widths[i]) / 2);
@@ -478,11 +498,11 @@ export class Select02 {
       ctx.beginPath();
       ctx.rect(wx, wy, well.w, well.h);
       ctx.clip();
-      this._letters(ctx, label, x, base);
+      this._letters(ctx, label, x, base, lay.adv);
       if (gauge) {
         this._paintGauge(ctx, this._gaugeRect(m, i), gauge.value);
         const level = String(Math.round(gauge.value * 100));
-        this._letters(ctx, level, Math.round(wx + well.w - TEXT.pad - this._labelWidth(ctx, level)), Math.round(wy + (well.h + cap) / 2));
+        this._letters(ctx, level, Math.round(wx + well.w - TEXT.pad - this._labelWidth(ctx, level, lay.adv)), Math.round(wy + (well.h + cap) / 2), lay.adv);
       }
       ctx.restore();
     }
@@ -490,11 +510,11 @@ export class Select02 {
   }
 
   /** Lettering as the labels are set: letter by letter, each one pixel closer to the last. */
-  _letters(ctx, s, x, base) {
+  _letters(ctx, s, x, base, adv) {
     let pen = x;
     for (const ch of s) {
       ctx.fillText(ch, pen, base);
-      pen += ctx.measureText(ch).width + TEXT.spacing;
+      pen += this._advance(ctx, ch, adv) + TEXT.spacing;
     }
   }
 

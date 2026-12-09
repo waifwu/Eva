@@ -296,6 +296,7 @@ export class AlbumPanel {
     // art
     this.art = null;             // { album1, msg } as loaded
     this.panelBase = null;       // album1 with the twelve windows made 170/255
+    this._digitStrip = null;     // the picture's row of digits, read with it (_bakeWindows)
     this.panelArt = null;        // panelBase with this page's digits written in
     this.sheet = null;           // this page's thumbnails, alpha 170/255
     this._sheetAgain = null;     // { at, wait, gen, outer } when the sheet did not come: paint asks again
@@ -391,6 +392,7 @@ export class AlbumPanel {
     this.art = null;
     this.panelBase = null;
     this.panelArt = null;
+    this._digitStrip = null;
     this.sheet = null;
     this._artLoading = null;
     this.loadedPage = -1;
@@ -500,19 +502,36 @@ export class AlbumPanel {
     return this._artLoading;
   }
 
-  /** album1 with the panel's twelve thumbnail windows set to alpha 170, overwritten (sub_0043df50). */
+  /**
+   * album1 with the panel's twelve thumbnail windows set to alpha 170, overwritten (sub_0043df50). The
+   * picture's pixels are read once: the windows are changed in what was read and only they are written
+   * back, and the row of digits the page number is written with is kept from it (_bakeDigits).
+   */
   _bakeWindows(img) {
     const c = makeCanvas(img.width, img.height);
     const x = c.getContext('2d');
     x.drawImage(img, 0, 0);
+    const d = x.getImageData(0, 0, c.width, c.height);
     const P = ALBUM.panel;
     for (let i = 0; i < PER_PAGE; i++) {
       const sx = P.x + ALBUM.shift + ALBUM.colX[i % 4];
       const sy = P.y + ALBUM.rowY[Math.trunc(i / 4)];
-      const d = x.getImageData(sx, sy, ALBUM.cell.w, ALBUM.cell.h);
-      for (let k = 3; k < d.data.length; k += 4) d.data[k] = ALBUM.windowAlpha;
-      x.putImageData(d, sx, sy);
+      const xEnd = Math.min(c.width, sx + ALBUM.cell.w);
+      const yEnd = Math.min(c.height, sy + ALBUM.cell.h);
+      for (let py = Math.max(0, sy); py < yEnd; py++) {
+        for (let k = (py * c.width + Math.max(0, sx)) * 4 + 3, end = (py * c.width + xEnd) * 4; k < end; k += 4) d.data[k] = ALBUM.windowAlpha;
+      }
+      x.putImageData(d, 0, 0, sx, sy, ALBUM.cell.w, ALBUM.cell.h);
     }
+    // the ten digits, 13 px apart from x = 1, as they stand in the picture
+    const D = ALBUM.digit;
+    const strip = new ImageData(13 * 9 + D.w, D.h);
+    for (let py = 0; py < D.h && D.y + py < c.height; py++) {
+      const from = ((D.y + py) * c.width + 1) * 4;
+      const len = Math.max(0, Math.min(strip.width, c.width - 1)) * 4;
+      strip.data.set(d.data.subarray(from, from + len), py * strip.width * 4);
+    }
+    this._digitStrip = strip;
     return c;
   }
 
@@ -534,8 +553,9 @@ export class AlbumPanel {
       // written relative to the panel's source corner, which already has the +1
       const dx = ALBUM.panel.x + ALBUM.shift + D.at[k][0];
       const dy = ALBUM.panel.y + D.at[k][1];
-      // a page under 10 keeps its leading zero ("02" on a screenshot of the running game)
-      x.putImageData(x.getImageData(1 + 13 * digits[k], D.y, D.w, D.h), dx, dy);
+      // a page under 10 keeps its leading zero ("02" on a screenshot of the running game); the digit is
+      // its columns of the kept row, written where it goes
+      x.putImageData(this._digitStrip, dx - 13 * digits[k], dy, 13 * digits[k], 0, D.w, D.h);
     }
     return c;
   }
