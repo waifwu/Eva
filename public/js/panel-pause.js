@@ -56,7 +56,12 @@ const L = {
     hit: { x: 6, y: 17, w: 113, h: 74 },
   },
   ret: { x: 656, y: 448, w: 112, h: 80 },
-  tab: { w: 118, h: 26, right: 14, zone: 46 },
+  // The tab at the top of the window. For a finger (the port's) it stays out in a scene, and takes a touch
+  // `fingerPad` left of it, right to the window's edge and `fingerH` down.
+  tab: { w: 118, h: 26, right: 14, zone: 46, fingerPad: 30, fingerH: 50 },
+  // A finger (the port's): the scroll bar's arrows are this high, and the bar reaches out to the screen's right
+  // edge and `barLeft` (on the flowchart `flowBarLeft`) left of it, short of the rows; a row takes the gap under it.
+  finger: { arrowH: 40, barLeft: 6, flowBarLeft: 6 },
 };
 
 // The flowchart's page, over the whole of the game's window (1024 x 666) rather than in the panel. The chart
@@ -164,6 +169,8 @@ export class PausePanel {
     this._drag = null;       // { kind: 'gauge', i } or { kind: 'thumb', y, top }
     this._wheel = 0;
     this._wheelPx = 0;       // on the flowchart: how far the wheel has turned, not yet scrolled
+    this._touchPx = 0;       // how far a finger's stroke has moved the list, short of a row
+    this._touchRows = 0;     // rows a finger's stroke has moved the list, not yet scrolled
     this._lines = new Map(); // url -> picture of a line, for the log
     this._bars = new Map();
     this._tabK = 0;          // how far the tab at the top of the window is out, 0..1
@@ -332,6 +339,36 @@ export class PausePanel {
     this._drag = null;
   }
 
+  /**
+   * A finger's stroke on the page, `dy` of the window's pixels up since the last (`fresh` at its start): the
+   * list goes with the finger, a row for every row's height it moves (the flowchart's rows drawn enlarged).
+   */
+  touchScroll(dy, fresh) {
+    if (this._state !== 3) return true;
+    if (fresh) this._touchPx = 0;
+    const px = this._pitch() * (this._full() ? FULL.flow.k : 1);
+    this._touchPx += dy;
+    const n = Math.trunc(this._touchPx / px);
+    if (n) { this._touchRows += n; this._touchPx -= n * px; }
+    return true;
+  }
+
+  /**
+   * True when a press where the pointer is takes hold of something a drag moves: a gauge, the scroll bar's
+   * thumb. `still` (a finger held without moving): the scroll bar's arrows and track too, which a press
+   * steps, so that holding one is not taken for the right button.
+   */
+  holdsAt(still = false) {
+    if (this._state !== 3) return false;
+    const m = this._mouse();
+    const h = m ? this._hit(m) : null;
+    if (!h) return false;
+    if (h.kind === 'thumb') return true;
+    if (still && (h.kind === 'up' || h.kind === 'down' || h.kind === 'track')) return true;
+    const row = h.kind === 'row' ? this._rows[h.i] : null;
+    return !!row && !row.disabled && !row.still && row.gauge !== undefined;
+  }
+
   wheel(deltaY) {
     if (this._state !== 3) return true;
     // the flowchart, a long page, goes by how far the wheel turned: several notches can come between two frames
@@ -340,12 +377,19 @@ export class PausePanel {
     return true;
   }
 
-  /** True when the pointer is on the tab that hangs from the top of the window. */
+  /**
+   * True when the pointer is on the tab that hangs from the top of the window. A finger (the port's) has it
+   * a little round its edges too: from the window's right edge, and down to just short of the SAVE lever of a
+   * save panel open under it.
+   */
   tabHit() {
     if (this.visible || this._tabK < 0.6) return false;
     const m = this.host.mouse;
     const r = this._tabRect();
-    return m.x >= r.x && m.x < r.x + r.w && m.y >= r.y && m.y < r.y + r.h;
+    if (m.x >= r.x && m.x < r.x + r.w && m.y >= r.y && m.y < r.y + r.h) return true;
+    if (!this.host.finger || !this.model || !this.model.canOpen()) return false;
+    const T = L.tab;
+    return m.x >= r.x - T.fingerPad && m.x < this.host.viewW && m.y >= r.y && m.y < r.y + T.fingerH;
   }
 
   _tabRect() {
@@ -428,25 +472,45 @@ export class PausePanel {
     for (let i = 0; i < this._keys.length; i++) if (inside(this._keyRect(i, 'hit'), m)) return { kind: 'key', i };
     if (!inside(L.screen, m)) return null;
     if (this._scrolls()) {
-      const b = this._barGeom();
-      if (inside(b.up, m)) return { kind: 'up' };
-      if (inside(b.down, m)) return { kind: 'down' };
-      if (inside(b.thumb, m)) return { kind: 'thumb' };
-      if (inside(b.track, m)) return { kind: 'track' };
+      const h = this._barHit(m);
+      if (h) return h;
     }
     const n = Math.min(this._perPage(), this._rows.length - this._scroll);
-    for (let k = 0; k < n; k++) if (inside(this._rowRect(k), m)) return { kind: 'row', i: this._scroll + k };
+    // a finger: a row takes the gap under it too (the port's)
+    const pitch = this._pitch();
+    const row = (k) => (this.host.finger ? { ...this._rowRect(k), h: pitch } : this._rowRect(k));
+    for (let k = 0; k < n; k++) if (inside(row(k), m)) return { kind: 'row', i: this._scroll + k };
+    return null;
+  }
+
+  /**
+   * The scroll bar's piece under the pointer. A finger (the port's) also has a wider bar, out to the screen's
+   * right edge, with taller arrows, where no piece of it is.
+   */
+  _barHit(m) {
+    const b = this._barGeom();
+    if (inside(b.up, m)) return { kind: 'up' };
+    if (inside(b.down, m)) return { kind: 'down' };
+    if (inside(b.thumb, m)) return { kind: 'thumb' };
+    if (inside(b.track, m)) return { kind: 'track' };
+    if (!this.host.finger) return null;
+    const F = L.finger;
+    const full = this._page === 'flow';
+    const x = b.up.x - (full ? F.flowBarLeft : F.barLeft);
+    const w = (full ? FULL.w : L.screen.x + L.screen.w) - x;
+    const bottom = b.down.y + b.down.h;
+    if (inside({ x, y: b.up.y, w, h: F.arrowH }, m)) return { kind: 'up' };
+    if (inside({ x, y: bottom - F.arrowH, w, h: F.arrowH }, m)) return { kind: 'down' };
+    if (inside({ x, y: b.thumb.y, w, h: b.thumb.h }, m)) return { kind: 'thumb' };
+    if (inside({ x, y: b.up.y, w, h: bottom - b.up.y }, m)) return { kind: 'track' };
     return null;
   }
 
   /** What is under the pointer on the flowchart's page, `m` in the window's pixels. */
   _hitFull(m) {
     if (this._scrolls()) {
-      const b = this._barGeom();
-      if (inside(b.up, m)) return { kind: 'up' };
-      if (inside(b.down, m)) return { kind: 'down' };
-      if (inside(b.thumb, m)) return { kind: 'thumb' };
-      if (inside(b.track, m)) return { kind: 'track' };
+      const h = this._barHit(m);
+      if (h) return h;
     }
     const F = FULL.flow;
     if (m.x < F.clipX || m.x >= FULL.bar.x - 8 || m.y < F.y || m.y >= F.y + F.h) return null;
@@ -474,7 +538,8 @@ export class PausePanel {
     // the tab comes down while the pointer is near the top of the window
     const m = this.host.mouse;
     const can = !this.visible && this.model && this.model.canOpen();
-    const want = can && m.y >= 0 && m.y < this.host.topInset + L.tab.zone ? 1 : 0;
+    // a finger points nowhere between touches: for one (the port's) the tab stays out
+    const want = can && (this.host.finger || (m.y >= 0 && m.y < this.host.topInset + L.tab.zone)) ? 1 : 0;
     this._tabK = clamp(this._tabK + (want ? 0.2 : -0.2), 0, 1);
 
     if (this._state === 0) return;
@@ -484,6 +549,7 @@ export class PausePanel {
 
     if (this._state === 3) {
       if (this._wheel) { this._scrollBy(this._wheel); this._wheel = 0; }
+      if (this._touchRows) { this._scrollBy(this._touchRows); this._touchRows = 0; }
       const notches = Math.trunc(this._wheelPx / WHEEL_STEP);
       if (notches) { this._scrollBy(notches); this._wheelPx -= notches * WHEEL_STEP; }
       if (this._page === 'flow') {

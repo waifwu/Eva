@@ -2,7 +2,41 @@
 
 A zero-dependency browser port of **Neon Genesis Evangelion: Girlfriend of Steel Special Edition (2006)** with live **English (2006 SE)**, **Russian (1997 patch bitmaps; the scenes new in the 2006 SE are skipped)**, and **Japanese (original script text)** switching.
 
-## Requirements
+## Play
+
+**Play it at [ayanami.date](https://ayanami.date).** There is nothing to download or install, and no copy of the game is needed: the site serves the port together with the game's pictures, sound and scripts. It plays in a desktop browser and on phones and tablets, where every control has a gesture ([Controls](#controls)).
+
+The page opens on three tabs: `About` (what the port is, what it adds and how it is built), `Download` (nothing yet) and `Play`, where you pick the language and press `Start`. `#about`, `#download` and `#play` at the end of the address open a tab directly. Saves and settings are kept in the browser; the Pause Panel exports saves to a file and imports them again, to move them to another browser.
+
+## Controls
+- **Click / `Space` / `Enter`**: Advance dialogue or skip wait
+- **`Ctrl`** (held): Skip, for as long as it is held; the voice keeps in step, so the scene goes on from where it was let go
+- **`Esc`** (or the `PAUSE` tab that comes down when the pointer is at the top edge of the picture): open the Pause Panel (pauses timer & voice playback). Right click or `Esc` goes back; `RETURN` resumes. The Pause Panel is there in the game only: on the title screen, its settings and album, and on the save panel, `Esc` goes back like a right click
+- **Right click**: Back (the Pause Panel, menus, the album, the save panel, an album picture)
+- **Wheel**: Scroll a list; on an album picture, zoom in and out about the pointer
+- **Middle button**: On an album picture, the whole picture again
+- **`Alt`+`Enter`**: Toggle full screen
+- **`L`**: Cycle subtitle & UI language live (`EN` → `RU` → `日本語`)
+- **Leaving the tab** (another tab, the window minimised, the phone locked): in a scene the Pause Panel comes up and the game waits there; all sound, the music too, stops until you are back, and the opening movie stops where it is
+
+On a touch screen every one of these has a gesture ([public/js/main.js](public/js/main.js), `bindEvents`):
+- **Tap**: a click; the next line, or the button under the finger
+- **Swipe down** anywhere, or the **`PAUSE` tab** (it stays down while a finger is in use): open the Pause Panel, in a scene, as `Esc` does
+- **Touch and hold** (half a second): back, as a right click, wherever a right click goes back; the phone gives a short buzz where the browser allows it. Held still on a scroll arrow or bar, it keeps scrolling, as the held mouse button does
+- **Two fingers held**: Skip, as `Ctrl` held; it stops when a finger lifts
+- **Drag**: a volume gauge or a scroll bar's thumb follows the finger, as with the mouse button held; on a list (the save panel, the Pause Panel's pages, the flowchart) the list moves with the finger; on an album picture, the picture moves
+- **Pinch** on an album picture: zoom in and out about the fingers, a wheel step at a time; two fingers dragged move it; a **two-finger tap** shows the whole picture again, as the middle button does
+- **Language and full screen**: in the Pause Panel and the title screen's settings, in place of `L` and `Alt`+`Enter`
+
+While a finger is in use, small targets take a finger-sized area: the album's close button is drawn twice the size, and the exploration bar's System and Reset buttons, menu rows, the Pause Panel's tab, rows and scroll bars, and the save panel's scroll arrows and bar all take a wider touch. The hints in the Pause Panel and under an album picture name the gestures in place of the mouse buttons. Moving a mouse puts everything back to the mouse sizes.
+
+On a phone or tablet, Start on the Play tab takes the whole screen and turns it to landscape where the browser allows both (Android). If the phone drops out of full screen (another app, the back gesture), the next touch takes it back, unless Full Screen is turned off in Visual Settings or the Pause Panel. Where the screen stays upright (iPhone Safari allows neither), the game is drawn turned a quarter, so it is landscape whichever way the phone is held ([public/js/orientation.js](public/js/orientation.js)).
+
+## Run It Yourself
+
+To work on the port, or to play from your own copy of the game, run the port's server on your computer: it reads the game's files from a copy of the 2006 Special Edition.
+
+### Requirements
 
 - **Node.js 20+** (zero npm packages required — uses Node built-ins only)
 - A local copy of the **2006 Special Edition** game folder (containing `text.idx`/`text.lb5`, `eve2048.*`, `eve1024.*`, `event.*`, `face1024.*`, `film2048.*`, `film1024.*`, `textbmp.*`, `bg02.*`, `music.*`, `se.*`, `voice.*`, etc.; `music`, `se` and `voice` may be replaced by a smaller converted copy, `eve1024` and `event` by a trimmed one, and every picture set by a lossless WebP copy, see [Smaller Sound](#smaller-sound-optional) and [Smaller Pictures](#smaller-pictures-optional); `face.*` and `face512.*` are not read) placed in either:
@@ -10,7 +44,7 @@ A zero-dependency browser port of **Neon Genesis Evangelion: Girlfriend of Steel
   - `~/Downloads/Neon Genesis Evangelion Girlfriend of Steel Special Edition/`, or
   - any directory pointed to by `GOS_SE_DIR`.
 
-## Quick Start
+### Quick Start
 
 ```bash
 npm start
@@ -22,9 +56,9 @@ Or with a custom game directory / port:
 GOS_SE_DIR="/path/to/Neon Genesis Evangelion Girlfriend of Steel Special Edition" PORT=5173 npm start
 ```
 
-Then open **http://127.0.0.1:5173/** in your browser. It opens on the start page: `About` (what the port is, what it adds and how it is built), `Download` (empty for now) and `Play`, where you pick the language and press `Start`. `#about`, `#download` and `#play` at the end of the address open a tab directly.
+Then open **http://127.0.0.1:5173/** in your browser: the same page as on the site, reading the game from your copy.
 
-## Smaller Sound (optional)
+### Smaller Sound (optional)
 
 The game's sound is plain WAV: `voice`, `music` and `se` take 2.2 GB of the 4.6 GB the port reads. One command converts it into a `sound` folder of about 0.2 GB that the port then plays instead (it needs [ffmpeg](https://ffmpeg.org/) built with libopus):
 
@@ -34,7 +68,7 @@ npm run convert-sound
 
 It reads the game folder the port uses (`GOS_SE_DIR` as above) and writes `sound/` inside it; `-- --out <folder>` writes elsewhere, and the port then needs `GOS_SOUND_DIR=<folder>`. Voice and music become Opus in WebM (96 and 160 kbit/s); the sound effects, which hold the looping ambients, become FLAC, which is lossless, so a loop has no seam. Lines are timed against the voice by the clock, so every file is decoded once it is written and checked to be as long as its WAV, to within half a tick of the script's 10 ms stopwatch. Nothing is deleted: once it has finished, `music.idx`, `music.bin`, `se.idx`, `se.bin`, `voice.idx` and `voice.bin` are no longer needed and may be removed by hand. A run that is stopped can be started again; the folder is used only once all of it has been converted.
 
-## Smaller Pictures (optional)
+### Smaller Pictures (optional)
 
 The port always shows the largest pictures, films and faces the game has: the 1894 x 1024 pictures (`eve2048`) where it has them, the 1024-wide ones (`eve1024`) and then the 740-wide ones (`event`) where it does not, and the 455 x 512 faces (`face1024`). System Settings has no texture sizes or resolution to choose (see below for its row). Most of `eve1024` and `event` are smaller copies of pictures `eve2048` holds, so one command trims the two from 1.1 GB to 0.3 GB, into a `pictures` folder the port then reads instead:
 
@@ -52,18 +86,41 @@ npm run convert-pictures
 
 Each set becomes one file of WebP pictures, with an `index.json` saying where each is. Every WebP is decoded again as it is written and must give back its picture's pixels byte for byte; then the port's every lookup of a picture, film or mask is made again on the copy, and the folder is used only if each finds the same as in the sets it was made from (the trimmed copy for `eve1024` and `event` when there is one). The port then sends each picture as it is stored instead of decoding it and making a PNG of it, and lays the scripts' masks over pictures in the page. `-- --out <folder>` writes elsewhere, and the port then needs `GOS_WEBP_DIR=<folder>`. Nothing is deleted: once it has finished, the archives it names (`textbmp`, `bg02`, `frame`, `face1024`, `eve2048`, `film1024`, `film2048`, `stafroll`, and the `pictures` folder or `eve1024` and `event`) are no longer needed and may be removed by hand; the port still reads `text.idx` and `text.lb5`.
 
-## Verify All 62 Scripts & Decoders
+### Put It on Cloudflare Pages
+
+Cloudflare Pages serves files and runs no server of the port's, so one command makes a static copy of the port: the page as `public/` has it and every file the server would send it, each at an address of its own, with a `site.json` that lists them. The page finds `site.json` and fetches from those addresses ([public/js/site.js](public/js/site.js), [public/js/asset-paths.js](public/js/asset-paths.js)); served by `npm start` there is none, and it asks the server as before.
+
+```bash
+npm run build:pages
+```
+
+It needs the converted sound and the WebP pictures ([Smaller Sound](#smaller-sound-optional), [Smaller Pictures](#smaller-pictures-optional)). It reads the game folder the port uses (`GOS_SE_DIR` as above) and writes `dist/` in a few seconds: about 9,150 files, 784 MB. `-- --out <folder>` writes elsewhere; the build empties only a folder an earlier build made. It stops if the copy would not fit Pages' limits of 20,000 files of at most 25 MiB each. One picture of `eve1024`, a second `C280A1` whose name begins with a full-width letter, is left out: no address names it plainly, and the scripts use the other. Then
+
+```bash
+npm run check:pages
+```
+
+makes every lookup the page can make of a picture, film, face, line, sound or script on the copy, and checks that each finds the very file the server sends, byte for byte, or nothing where the server has nothing.
+
+To put it up, with a Cloudflare account (Wrangler is fetched by `npx` the first time, and asks you to sign in):
+
+```bash
+npx wrangler pages deploy dist --project-name asuka
+```
+
+[wrangler.toml](wrangler.toml) names the folder and the project; the site is then at `https://<project>.pages.dev`. ayanami.date is this project, `asuka`, under a domain of its own. Use Wrangler rather than the dashboard: its drag-and-drop upload takes at most 1,000 files. The copy is static only: no Pages Functions, nothing counted against the Workers quota.
+
+- **It is public.** The copy holds the game's pictures, sound and scripts, and once it is up anyone with the address can open it and fetch them, as anyone can on ayanami.date. Nothing here asks for a password. Cloudflare Access (Zero Trust) can put a sign-in in front of the project later, from the dashboard, with no change here. To keep search engines from listing it, add `X-Robots-Tag: noindex` for `/*` to `HEADERS` in [scripts/build-pages.mjs](scripts/build-pages.mjs).
+- **Never commit `dist/`**: it is in `.gitignore`, as it holds the game's files.
+- **Sound and the opening movie.** Pages may answer a request for part of a file with the whole file, as Cloudflare documents for Workers' static assets, so the copy does not rely on such requests for sound: the page fetches each sound whole and plays it from memory, and music loops and resumes after a load as it does from the server. The opening movie streams. Chrome plays it either way; Safari wants a video it can request in parts and may not play it, and the movie's end, or its failing to load, goes on to the title, as a click does.
+- **On a domain of your own**, set the zone's Browser Cache TTL (Caching → Configuration) to Respect Existing Headers. Otherwise Cloudflare's default of 4 hours overrides the `max-age=0` Pages sends with the page and its scripts, and a new build reaches players who have been before only hours later. (The pictures and sound keep a day, from `HEADERS` in [scripts/build-pages.mjs](scripts/build-pages.mjs).)
+- **A new build replaces the old one.** Pages keeps every deployment; a page left open on an older one may ask for a file the new one does not have.
+
+### Verify All 62 Scripts & Decoders
 
 ```bash
 npm run verify
 ```
-
-## Controls
-- **Click / `Space` / `Enter`**: Advance dialogue or skip wait
-- **`Ctrl`** (held): Skip, for as long as it is held; the voice keeps in step, so the scene goes on from where it was let go
-- **`Esc`** (or the `PAUSE` tab that comes down when the pointer is at the top edge of the picture): open the Pause Panel (pauses timer & voice playback). Right click or `Esc` goes back; `RETURN` resumes. The Pause Panel is there in the game only: on the title screen, its settings and album, and on the save panel, `Esc` goes back like a right click
-- **`Alt`+`Enter`**: Toggle full screen
-- **`L`**: Cycle subtitle & UI language live (`EN` → `RU` → `日本語`)
 
 ## Architecture & Features
 - **Direct archive streaming & on-the-fly decoding** ([server/decoders.mjs](server/decoders.mjs), [server/server.mjs](server/server.mjs)):
@@ -91,7 +148,7 @@ npm run verify
   - What the coming lines need is fetched while the player reads ([public/js/lookahead.js](public/js/lookahead.js), [public/js/prefetch.js](public/js/prefetch.js)). The script is run ahead on a copy of its variables, through its jumps, calls and script loads, and every way a choice or the exploration menu can go; nothing is shown or played. The next 12 pictures and faces, 2 films, 4 line pictures and 8 sounds it names are fetched two at a time through the stage's own loader, so the scene finds them decoded in the cache it reads. That cache holds at most 512 MB of decoded pictures and films in all ([public/js/decoded-cache.js](public/js/decoded-cache.js)), counted at 4 bytes a pixel; past that the least recently used are let go of. The window is worked out again at each line and moves on each time the scene takes a picture it holds, so a run of pictures with no line between them stays ahead too. Sounds are fetched into the browser's cache, which the audio element then plays them from. Played through headless along two whole routes, over 99% of the pictures, faces, films, lines and sounds were asked for before the scene needed them, and about 4% of what was fetched went unused. In the browser, through a connection slowed to 150 ms a request and 4 MB/s with nothing kept in the browser's cache, all 25 pictures and films of the opening scenes were ready when the scene asked for them, in two runs; without the prefetch 23 of them kept it waiting, about 320 ms at the median and 1.3 s for the first film. Skipping through the same scenes with Ctrl held, the scene waited 6 s in all instead of 17 s.
   - Two empty waits are cut: at start-up the opening movie begins once the maker logos have faded to black (the original holds about 4 s more on black), and leaving the album brings the title back as soon as the album has slid away (the original holds 1.5 s on black).
   - Two album slips of the original are mended: the mouse wheel zooms a picture about the pointer (the original's zoom slides towards the bottom left after the first step), and clicking a locked thumbnail leaves the other thumbnails working (in the original they stop answering until the album is reopened).
-  - Pacing: `Voice Sync` is the original's. A story scene's voice is one recording its lines are timed against, so with `Click` each line still plays to its end and the scene goes on by itself, without waiting for a click (the recording also carries the scene's footsteps, traffic and other ambience, which would fall silent in a wait); a click before the line has ended skips the rest of its voice, and the text and voice stay in step. After a click, a silent gap before the next line in which only faces open and close is skipped with it; a gap that changes the picture or runs an animation keeps its time.
+  - Pacing: `Click` unless the player picks `Voice Sync`, the original's. A story scene's voice is one recording its lines are timed against, so with `Click` each line still plays to its end and the scene goes on by itself, without waiting for a click (the recording also carries the scene's footsteps, traffic and other ambience, which would fall silent in a wait); a click before the line has ended skips the rest of its voice, and the text and voice stay in step. After a click, a silent gap before the next line in which only faces open and close is skipped with it; a gap that changes the picture or runs an animation keeps its time.
   - A quick save keeps the scene's voice recording and where it was; a quick load plays it on from there with the scene's clock. Quick saves from before this find the recording from the script.
   - `Start` on the title asks `New Game` or `Continue` when there is a quick save; `Continue` loads it, a right click goes back to the title's buttons. With no quick save, `Start` begins a new game as in the original.
   - The message log draws every line at one size: a line that takes two rows on screen is no longer shrunk to the height of one.

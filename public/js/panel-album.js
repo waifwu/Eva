@@ -9,6 +9,7 @@
  */
 import { ALBUM_NAMES } from './panel-data.js';
 import { panelWords } from './ui-words.js';
+import { fingerHint } from './lettering.js';
 
 const WIN_W = 1024;
 const WIN_H = 666;
@@ -41,6 +42,11 @@ const ALBUM = {
     frames: [[120, 94], [248, 94], [376, 94], [504, 94], [632, 94], [760, 94], [888, 94], [0, 190], [0, 286]],
   },
   close: { x: 8, y: 71, w: 24, h: 24, frames: [[0, 527], [0, 551]] },
+  // The port's, for a finger: the close box is 24 px across, about 13 on a phone. It is drawn twice its size
+  // then, about its own middle moved `dx` right so that it stays on the panel, and answers over the panel's
+  // margin round it, from left of the panel to just short of the first thumbnail (x 49) and from the plate
+  // down to the second row of thumbnails' level.
+  closeFinger: { scale: 2, dx: 4, x: -40, y: 30, w: 87, h: 124 },
   hoverLast: 7,          // pointed at, the arrows play frames 0..7, two frames each (sub_0040d9e0(2, 4))
   hoverEvery: 2,
   pressFrames: 4,        // a press shows frame 8 (the close box: frame 1) for 4 frames
@@ -278,6 +284,7 @@ export class AlbumPanel {
     this._edgeR = false;
     this._wheel = 0;             // (0x4fffec) kept until the preview takes it
     this._middle = false;        // (0x4ffff0) kept until the preview takes it
+    this._wheelAt = null;        // a pinch's wheel turn: the point it zooms about (the port's)
     this._lastMouse = { x: 0, y: 0 };
     // the preview
     this.pv = null;
@@ -371,6 +378,7 @@ export class AlbumPanel {
     this.albumOpen = false;
     this._edgeL = this._edgeR = false;
     this._wheel = 0;
+    this._wheelAt = null;
     this._middle = false;
     for (const f of this.fades) { f.mode = FADE_NONE; f.a = 255; }
   }
@@ -411,6 +419,46 @@ export class AlbumPanel {
     if (!this.visible || !this.albumOpen || !deltaY) return false;
     // sub_00406eb0: +1 up, -1 down; it waits there until the preview takes it
     this._wheel = deltaY < 0 ? 1 : -1;
+    this._wheelAt = null;
+    return true;
+  }
+
+  /**
+   * Two fingers pinched on the picture (the port's): a turn of the wheel, `dir` +1 up (nearer) or -1, about
+   * `at`, the point between them in the window's pixels, rather than about the pointer.
+   */
+  zoomAt(dir, at) {
+    if (!this.visible || !this.albumOpen || !dir) return false;
+    this._wheel = dir > 0 ? 1 : -1;
+    this._wheelAt = at && at.x >= 0 ? { x: at.x, y: at.y } : null;
+    return true;
+  }
+
+  /**
+   * A finger moved the picture by (dx, dy) of the window's pixels, right and down (the port's: a mouse moves
+   * it by pointing at the window's edges, and a finger lifted points nowhere). It follows the finger at once,
+   * kept inside the window as the wheel keeps it.
+   */
+  touchPan(dx, dy) {
+    const pv = this.pv;
+    if (!pv || !pv.rest || pv.closing) return false;
+    const e = pv.pan;
+    // A glide of the wheel's (a pinch's) or of the fit's on its way goes on, moved with the finger, so that a
+    // pinch stays about the point between the fingers; one towards an edge, which pointing starts, stops.
+    const glide = !e.done && e.n !== PREVIEW.edgeN;
+    const base = glide ? e.to : e.cur;
+    // up and down only when it is higher than the window; one that fits stays where the wheel put it
+    const tall = this._zoomH(pv, this.zoom) > WIN_H;
+    const [x, y] = this._keepIn(pv, base[0] + dx, tall ? base[1] - dy : base[1], this.zoom);
+    if (glide) {
+      const shift = (v) => [Math.fround(v[0] + x - base[0]), Math.fround(v[1] + y - base[1])];
+      e.from = shift(e.from);
+      e.cur = shift(e.cur);
+      e.next = shift(e.next);
+      e.to = [Math.fround(x), Math.fround(y)];
+    } else {
+      e.set([x, y], [x, y], 0);
+    }
     return true;
   }
 
@@ -757,10 +805,14 @@ export class AlbumPanel {
     for (const [ctl, B] of [[CTL_PREV, ALBUM.prev], [CTL_NEXT, ALBUM.next], [CTL_CLOSE, ALBUM.close]]) {
       if (inside(B.x, B.y, B.w, B.h)) { this.hotButton = ctl; return; }
     }
-    if (this.slotsDead) return;
-    for (let i = 0; i < PER_PAGE; i++) {
-      if (inside(ALBUM.colX[i % 4], ALBUM.rowY[Math.trunc(i / 4)], ALBUM.cell.w, ALBUM.hotH)) { this.hotSlot = i; return; }
+    if (!this.slotsDead) {
+      for (let i = 0; i < PER_PAGE; i++) {
+        if (inside(ALBUM.colX[i % 4], ALBUM.rowY[Math.trunc(i / 4)], ALBUM.cell.w, ALBUM.hotH)) { this.hotSlot = i; return; }
+      }
     }
+    // a finger: the close box's margin, where nothing else is (the port's)
+    const F = ALBUM.closeFinger;
+    if (this.host.finger && inside(F.x, F.y, F.w, F.h)) this.hotButton = CTL_CLOSE;
   }
 
   /** sub_00417470: a left click on a button starts its press; on a slot it is a thumbnail click (sub_00417300). */
@@ -1031,16 +1083,23 @@ export class AlbumPanel {
       if (this.zoom < 1) this.zoom = 1;
     }
     const z = this.zoom;
-    // the pointer in the original's 1024-wide y-up space (sub_00457800)
-    const mx = Math.trunc(this._lastMouse.x);
-    const my = Math.trunc(WIN_H - this._lastMouse.y);
+    // the pointer in the original's 1024-wide y-up space (sub_00457800); for a pinch, the point between the fingers
+    const at = this._wheelAt || this._lastMouse;
+    this._wheelAt = null;
+    const mx = Math.trunc(at.x);
+    const my = Math.trunc(WIN_H - at.y);
     const [cx, cy] = pv.pan.cur;
     // from the size on screen now, so that a step taken while the last one still glides stays true
     const [w0, h0] = pv.size.cur;
     const kx = w0 > 0 ? (WIN_W * z) / w0 : 1;
     const ky = h0 > 0 ? (pv.restSize[1] * z) / h0 : 1;
-    let x = Math.fround(mx - (mx - cx) * kx);
-    let y = Math.fround(my - (my - cy) * ky);
+    const [x, y] = this._keepIn(pv, Math.fround(mx - (mx - cx) * kx), Math.fround(my - (my - cy) * ky), z);
+    pv.pan.set([cx, cy], [x, y], PREVIEW.wheelN);
+    this._resize(pv, PREVIEW.wheelN);
+  }
+
+  /** The picture's place (x, y up) kept inside the window at zoom `z`: no edge in from the window's, and centred if it fits. */
+  _keepIn(pv, x, y, z) {
     const minX = WIN_W - WIN_W * z;
     if (x > 0) x = 0;
     if (x < minX) x = minX;
@@ -1051,8 +1110,7 @@ export class AlbumPanel {
     } else if (!(y > 0 && y <= (WIN_H - hz) / 2)) {
       y = (WIN_H - hz) / 2;
     }
-    pv.pan.set([cx, cy], [x, y], PREVIEW.wheelN);
-    this._resize(pv, PREVIEW.wheelN);
+    return [x, y];
   }
 
   /** The size animator to the picture's size at the current zoom, stepped once at once (0x40744c). */
@@ -1105,6 +1163,16 @@ export class AlbumPanel {
     this._arm();
   }
 
+  /** The hint for a finger, of the size of `base` (msg0001), lettered once for each language. */
+  _fingerMsg(base) {
+    const lang = this.host.lang;
+    const c = this._fingerHint;
+    if (c && c.lang === lang && c.width === base.width && c.height === base.height) return c.img;
+    const img = fingerHint(lang, base.width, base.height);
+    this._fingerHint = { lang, width: base.width, height: base.height, img };
+    return img;
+  }
+
   // ---------------------------------------------------------------- painting
 
   paint(ctx) {
@@ -1115,22 +1183,25 @@ export class AlbumPanel {
     const top = this._panelTop();
     const S = ALBUM.shift;
     const art = this.panelArt || this.panelBase;
-    const piece = (ctl, img, sx, sy, w, h, dx, dy, blend = 'source-over') => {
+    const piece = (ctl, img, sx, sy, w, h, dx, dy, blend = 'source-over', k = 1) => {
       const f = this.fades[ctl];
       if (!img || f.gone) return;
       ctx.globalAlpha = f.alpha;
       ctx.globalCompositeOperation = blend;
-      host.drawQuad(ctx, img, sx + S, sy, w, h, dx, dy, w, h);
+      host.drawQuad(ctx, img, sx + S, sy, w, h, dx, dy, w * k, h * k);
     };
-    const button = (ctl, B) => {
+    const button = (ctl, B, k = 1, shift = 0) => {
       const fr = this._buttonFrame(ctl);
       const [sx, sy] = B.frames[fr];
-      if (fr === 0) piece(ctl, art, sx, sy, B.w, B.h, px + B.x, top + B.y);
+      // drawn `k` times its size about its own middle, `shift` right of it (the close box, for a finger)
+      const dx = px + B.x - (B.w * (k - 1)) / 2 + shift;
+      const dy = top + B.y - (B.h * (k - 1)) / 2;
+      if (fr === 0) piece(ctl, art, sx, sy, B.w, B.h, dx, dy, 'source-over', k);
       else if (art) {
         // frames other than the first are separate pictures the fades do not touch
         ctx.globalAlpha = 1;
         ctx.globalCompositeOperation = 'source-over';
-        host.drawQuad(ctx, art, sx + S, sy, B.w, B.h, px + B.x, top + B.y, B.w, B.h);
+        host.drawQuad(ctx, art, sx + S, sy, B.w, B.h, dx, dy, B.w * k, B.h * k);
       }
     };
 
@@ -1139,7 +1210,8 @@ export class AlbumPanel {
       piece(CTL_PANEL, art, P.x, P.y, P.w, P.h, px, top);
       button(CTL_PREV, ALBUM.prev);
       button(CTL_NEXT, ALBUM.next);
-      button(CTL_CLOSE, ALBUM.close);
+      if (host.finger) button(CTL_CLOSE, ALBUM.close, ALBUM.closeFinger.scale, ALBUM.closeFinger.dx);
+      else button(CTL_CLOSE, ALBUM.close);
     }
     if (this.sheet) {
       for (let i = 0; i < PER_PAGE; i++) {
@@ -1172,7 +1244,8 @@ export class AlbumPanel {
       host.drawQuad(ctx, pv.img, 0, 0, pv.w, pv.h, pv.drawX, WIN_H - pv.drawUp - pv.drawH, pv.drawW, pv.drawH);
     }
 
-    const msg = this.art && this.art.msg;
+    // a finger has no wheel: its hint says to pinch and drag instead (the port's)
+    const msg = this.art && this.art.msg && (host.finger ? this._fingerMsg(this.art.msg) : this.art.msg);
     if (this.msgShown && msg && !this.msgFade.gone) {
       ctx.globalAlpha = this.msgFade.alpha;
       const w = msg.width;

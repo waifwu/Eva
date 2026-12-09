@@ -164,3 +164,17 @@ const PICTURE = {
 export function pictureWords(lang) {
   return PICTURE[lang] || PICTURE.en;
 }
+
+/**
+ * The album's hint for a finger, in place of msg0001's mouse wheel (the port's). Lettered as msg0001 is, in
+ * Japanese too, since the original's picture names the wheel.
+ */
+const FINGER_HINT = {
+  en: 'Pinch to zoom the picture in and out, drag to move it',
+  ru: 'Два пальца приближают и отдаляют картинку, один двигает её',
+  ja: '2本の指で画像を拡大・縮小、1本の指で移動できます',
+};
+
+export function fingerHintWords(lang) {
+  return FINGER_HINT[lang] || FINGER_HINT.en;
+}

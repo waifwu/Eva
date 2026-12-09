@@ -71,6 +71,40 @@ html, body {
 
 .viewport-frame:fullscreen .game-window { --h: 100vh; }
 
+/* The game takes every touch: a swipe down opens the pause panel (main.js), and the page neither scrolls
+   nor reloads under it. A finger held still is the game's right button, so the browser shows no menu,
+   magnifier or selection for it (on a touch screen only: with a mouse alone, nothing changes). */
+.viewport-frame {
+  touch-action: none;
+}
+@media (any-pointer: coarse) {
+  .viewport-frame {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+}
+
+/* A phone held upright while its game runs (orientation.js): the game is turned a quarter right, so that it is
+   landscape whichever way the phone is held. The turned part is as wide as the frame is high, and as high as
+   the frame is wide. */
+@media (orientation: portrait) {
+  html.landscape-only .viewport-frame { position: relative; }
+  html.landscape-only .stage-wrapper {
+    position: absolute;
+    top: 0;
+    left: 100%;
+    width: 100vh;
+    width: 100dvh;
+    height: 100vw;
+    flex: none;
+    transform-origin: 0 0;
+    transform: rotate(90deg);
+  }
+  html.landscape-only .viewport-frame .game-window,
+  html.landscape-only .viewport-frame:fullscreen .game-window { --w: 100dvh; --h: 100vw; }
+}
+
 .stage-container {
   position: absolute;
   inset: 0;
@@ -180,12 +214,12 @@ html, body {
 .front :is(button, a, label, input) { cursor: pointer; }
 .front :is(button, a):focus-visible { outline: 2px solid var(--front-amber); outline-offset: 3px; }
 
-/* the title screen's ground, dark at the edges as it is under the title */
+/* the title screen's ground (BG02, set by front.js), dark at the edges as it is under the title */
 .front-ground {
   position: fixed;
   inset: 0;
   z-index: -1;
-  background: #000 url("/api/img/BG02?arc=bg02") center / cover no-repeat;
+  background: #000 var(--front-ground) center / cover no-repeat;
 }
 
 .front-ground::after {
@@ -627,6 +661,7 @@ html, body {
 
 .front-keys dt {
   justify-self: start;
+  align-self: center;
   padding: 2px 8px;
   border: 1px solid var(--front-deep);
   color: var(--front-orange);

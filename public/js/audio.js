@@ -5,6 +5,8 @@
 // Playing on a channel replaces what that channel was playing. Channel volume is 0..1000, linear, and stays
 // until changed. Fades have a fixed length and never hold the script.
 
+import { at, mediaSource, releaseMediaSource } from './site.js';
+
 const MIDI_TO_TRACK = {
   1: 'as',      // ASUKA STRIKES!
   2: 'db',      // DECISIVE BATTLE
@@ -34,7 +36,7 @@ const SMOOTH_S = 0.015;    // a level change glides over this long
 const LOOP_CACHE = 12;     // decoded looping sounds kept ready (they are short and come back often)
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-const urlOf = (key, arc) => `/api/audio/${encodeURIComponent(key)}${arc ? `?arc=${arc}` : ''}`;
+const urlOf = (key, arc) => at(`/api/audio/${encodeURIComponent(key)}${arc ? `?arc=${arc}` : ''}`);
 
 // One Web Audio context carries all four channels; without one the channels play straight from their elements.
 let ctx = null;
@@ -121,6 +123,7 @@ class Channel {
     this.starting = false; // asked to play, the browser has not been told yet
     this.mix = undefined;  // GainNode the channel's sounds feed, holding its level; null without Web Audio
     this.fade = null;      // Fader of that level
+    this.elSrc = null;     // where the element plays from (mediaSource), freed when it changes
     this.gate = null;      // Fader of the gain behind it, which closes around a cut
     this.shut = false;     // the gate was closed and has not been told to open
     this.openAt = 0;       // context time at which the gate is open again
@@ -254,10 +257,17 @@ class Channel {
     });
   }
 
-  startElement(url, gen, from = 0) {
+  async startElement(url, gen, from = 0) {
+    const src = await mediaSource(url);
+    if (gen !== this.gen) {
+      releaseMediaSource(src);
+      return;
+    }
     const el = this.el;
     el.loop = this.loop;
-    el.src = url;
+    el.src = src;
+    if (this.elSrc !== src) releaseMediaSource(this.elSrc);
+    this.elSrc = src;
     // set before the track has loaded, this is where it starts
     if (from > 0) {
       try { el.currentTime = from; } catch { /* plays from the start */ }
@@ -561,6 +571,23 @@ export class AudioEngine {
 
   stopAll() {
     for (const ch of Object.values(this.channels)) ch.stop();
+  }
+
+  /**
+   * The page out of sight (another tab, the window minimised): the context stops, and every sound with it, the
+   * music too, and goes on from where it was when the page is back. A context this did not stop is left alone.
+   */
+  setHidden(hidden) {
+    const c = ctx;
+    if (!c) return;
+    if (hidden) {
+      if (c.state !== 'running') return;
+      this._hidSound = true;
+      c.suspend().catch(() => {});
+    } else if (this._hidSound) {
+      this._hidSound = false;
+      c.resume().catch(() => {});
+    }
   }
 
   /** The pause menu holds everything but the music. */

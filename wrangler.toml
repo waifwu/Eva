@@ -1,0 +1,5 @@
+# Cloudflare Pages: `npm run build:pages` writes the site to dist/, then `npx wrangler pages deploy` puts it
+# up (README.md). The site is static: no Functions, nothing runs on Cloudflare but its file serving.
+name = "asuka"
+pages_build_output_dir = "dist"
+compatibility_date = "2026-12-09"

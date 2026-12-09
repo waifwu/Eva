@@ -8,6 +8,7 @@
  * film it holds: scenes that show a run of pictures with no line between them stay a window ahead.
  */
 import { lookAhead, needKey } from './lookahead.js';
+import { at } from './site.js';
 
 // How many of each the window holds. Decoded pictures and films are large (a picture 1894 x 1024 is about
 // 7.5 MB, a film holds all its frames) and count against the stage's budget of 512 MB (decoded-cache.js);
@@ -20,7 +21,7 @@ const groupOf = (kind) => (kind === 'img' || kind === 'face' ? 'picture' : kind)
 
 /** A sound's address, as audio.js asks for it. */
 export const soundUrl = (name, arc) =>
-  `/api/audio/${encodeURIComponent(String(name || '').trim().toLowerCase())}${arc ? `?arc=${arc}` : ''}`;
+  at(`/api/audio/${encodeURIComponent(String(name || '').trim().toLowerCase())}${arc ? `?arc=${arc}` : ''}`);
 
 /** A sound is fetched whole into the browser's cache, which the audio element then plays it from. */
 async function warmSound(url) {

@@ -19,6 +19,9 @@ import { buildChoices, routeOf, planOf } from './flow.js';
 import { wayOn } from './hint.js';
 import { FrontPage } from './front.js';
 import { FONT_KEYS, fontFamily, fontWeight } from './fonts.js';
+import { at } from './site.js';
+import { holdLandscape, keepWholeScreen } from './orientation.js';
+import { setIcon } from './icon.js';
 
 const STORAGE_SETTINGS = 'gos_se_web_settings_v1';
 const STORAGE_SAVES = 'gos_se_web_saves_v1';   // { [slot 1..99]: { savedAt, vmState } }, the save screen's files
@@ -38,7 +41,7 @@ const QUALITY_CHOICES = { faceScale: 4 };
 
 const state = {
   lang: 'en', // 'en' | 'ru' | 'ja'
-  timingMode: 'sync', // 'sync' | 'click'
+  timingMode: 'click', // 'sync' | 'click': Click unless the player chose Voice Sync
   showJpSub: false,
   wide: true,            // the port's wide layout: the picture enlarged, the line on it
   font: 'original',      // the Font setting (fonts.js): the game's own lettering, or a face to letter the story in
@@ -71,6 +74,12 @@ const stageToast = $('stage-toast');
 
 const audio = new AudioEngine();
 const stage = new StageRenderer(canvas, $('scene-canvas'));
+
+// The player points with a finger or with a mouse: the last pointer to go down says which, and a mouse that
+// moves says so again (the mouse events a tap makes are not a mouse's pointer events). For a finger the stage
+// makes its smallest buttons answer a little round their edges, and the hints speak of touches.
+window.addEventListener('pointerdown', (e) => { stage.finger = e.pointerType === 'touch'; }, true);
+window.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') stage.finger = false; }, true);
 
 const inGame = () => state.started && !state.ended && !FRONT_SCRIPTS.has(state.script);
 
@@ -347,6 +356,7 @@ const EXTRA_UI_LABELS = {
     on: 'On', off: 'Off', exportFile: 'Export Save File', importFile: 'Import Save File',
     exported: 'Save file written', imported: 'Save file read', badFile: 'Not a save file',
     quickSaved: 'Quick save made', albumUnlocked: 'All CGs unlocked', pauseHint: 'Right click / Esc: back',
+    pauseHintTouch: 'Touch and hold: back', flowHintTouch: 'Tap: go there / Touch and hold: back',
     startNew: 'New Game', startContinue: 'Continue', notRead: 'Not yet read',
     flowchart: 'Flowchart', flowHint: 'Click: go there / Right click, Esc: back', stop1: 'FIRST', stop2: 'THEN', stop3: 'LAST',
     hint: 'Hint', hintNow: 'NOW', hintOn: 'the story goes on', hintStory: 'Nothing to pick here: the story goes on by itself.',
@@ -363,6 +373,7 @@ const EXTRA_UI_LABELS = {
     on: 'Вкл', off: 'Выкл', exportFile: 'Экспорт сохранений', importFile: 'Импорт сохранений',
     exported: 'Файл сохранений записан', imported: 'Файл сохранений прочитан', badFile: 'Это не файл сохранений',
     quickSaved: 'Сохранено', albumUnlocked: 'Все CG открыты', pauseHint: 'ПКМ / Esc: назад',
+    pauseHintTouch: 'Удерживайте палец: назад', flowHintTouch: 'Касание: перейти / Удерживайте палец: назад',
     startNew: 'Новая игра', startContinue: 'Продолжить', notRead: 'Ещё не прочитано',
     flowchart: 'Схема сюжета', flowHint: 'Клик: перейти / ПКМ, Esc: назад', stop1: 'СНАЧАЛА', stop2: 'ПОТОМ', stop3: 'В КОНЦЕ',
     hint: 'Подсказка', hintNow: 'СЕЙЧАС', hintOn: 'сюжет идёт дальше', hintStory: 'Здесь выбирать нечего: сюжет идёт дальше сам.',
@@ -379,6 +390,7 @@ const EXTRA_UI_LABELS = {
     on: 'ON', off: 'OFF', exportFile: 'セーブデータ書き出し', importFile: 'セーブデータ読み込み',
     exported: '書き出しました', imported: '読み込みました', badFile: 'セーブデータではありません',
     quickSaved: 'セーブしました', albumUnlocked: 'CGをすべて開放しました', pauseHint: '右クリック / Esc：戻る',
+    pauseHintTouch: '長押し：戻る', flowHintTouch: 'タップ：移動 / 長押し：戻る',
     startNew: 'はじめから', startContinue: 'つづきから', notRead: '未読',
     flowchart: 'フローチャート', flowHint: 'クリック：移動 / 右クリック・Esc：戻る', stop1: '最初', stop2: '途中', stop3: '最後',
     hint: 'ヒント', hintNow: '現在地', hintOn: '物語が進む', hintStory: 'ここで選ぶものはありません。物語はそのまま進みます。',
@@ -435,7 +447,7 @@ let linesAsked = null;
 
 function needLinesText() {
   if (!linesAsked && state.font !== 'original') {
-    linesAsked = fetch('/api/lines')
+    linesAsked = fetch(at('/api/lines'))
       .then((r) => (r.ok ? r.json() : null))
       .then((j) => { linesText = j && j.en ? j : false; })
       .catch(() => { linesText = false; });
@@ -742,6 +754,7 @@ async function quickLoad() {
 // ---- Full screen ----
 // Only in a click: a browser lets a page go full screen nowhere else.
 function setFullScreen(on) {
+  keepWholeScreen(on); // a phone's game keeps to the player's choice (orientation.js)
   if (on === Boolean(document.fullscreenElement)) return;
   if (on) frame.requestFullscreen?.().catch(() => {});
   else document.exitFullscreen().catch(() => {});
@@ -764,6 +777,12 @@ function syncPauseState() {
 
 // Only in the game: the title, its settings and album have no pause panel (nor its tab); Esc goes back there.
 const canPause = () => inGame() && movieOverlay.hidden;
+
+// A finger on a touch screen (bindEvents). It is a stroke once it has moved this many CSS pixels; short of
+// that it is a tap.
+const TOUCH_SLOP = 10;
+// A stroke down that opens the pause panel: this many of the game window's 666 rows, or more
+const SWIPE_ROWS = 100;
 
 function openPause() {
   if (!canPause() || stage.pause.visible) return;
@@ -948,7 +967,7 @@ const pauseModel = {
     if (kickOnResume) vm.userAdvance();
     kickOnResume = false;
   },
-  hint: (page) => t(page === 'flow' ? 'flowHint' : 'pauseHint'),
+  hint: (page) => t((page === 'flow' ? 'flowHint' : 'pauseHint') + (stage.finger ? 'Touch' : '')),
   title(page) {
     const key = { main: 'pause', log: 'backlog', chapters: 'chapters', flow: 'flowchart', hint: 'hint', settings: 'settings', data: 'saveData' }[page];
     return upper(t(key));
@@ -1257,6 +1276,7 @@ function bindEvents() {
   const onStage = (e) => (e.target === stageFrame ? state.wide : e.target instanceof HTMLCanvasElement);
   stageFrame.addEventListener('mousedown', (e) => {
     if (!onStage(e) || !state.started || state.ended || e.button > 2) return;
+    if (performance.now() - strokeEnd < 600) return; // a tap a browser made of a finger's stroke (below)
     if (e.button === 1) e.preventDefault();
     if (!stage.pointerDown(e) && e.button !== 1) vm.userAdvance();
   });
@@ -1277,15 +1297,17 @@ function bindEvents() {
   // The pause panel: Esc, or the tab that comes down when the pointer is at the top of the window
   stage.pause.model = pauseModel;
   stage.onPauseTab = () => openPause();
-  $('input-import-saves').addEventListener('change', async (e) => {
-    const file = e.target.files?.[0];
-    if (file) await importSaves(file);
-    e.target.value = '';
-  });
 
   // Ctrl held skips, as long as it is held: Skip goes on, and off again when Ctrl is let go or the window loses
-  // the keyboard. Skip switched on at the panel is left as it is.
+  // the keyboard. Skip switched on at the panel is left as it is. Two fingers held on a touch screen (below)
+  // skip in the same way.
   let ctrlSkip = false;
+  const startHeldSkip = () => {
+    if (vm.skipMode || !inGame() || stage.pause.visible) return;
+    ctrlSkip = true;
+    vm.skipMode = true;
+    if (!stage.uiActive) vm.userAdvance(); // the line on screen moves on at once
+  };
   const endCtrlSkip = () => {
     if (!ctrlSkip) return;
     ctrlSkip = false;
@@ -1294,6 +1316,182 @@ function bindEvents() {
   };
   window.addEventListener('keyup', (e) => { if (e.key === 'Control') endCtrlSkip(); });
   window.addEventListener('blur', endCtrlSkip);
+
+  // Out of sight (another tab, the window minimised, the phone locked): in a scene the pause panel comes up as
+  // Esc brings it, and the game waits there; no sound at all until the page is back, and the opening movie
+  // stops where it is.
+  let movieStopped = false;
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      if (!stage.savePanel.visible) openPause(); // the save panel waits for the player anyway, as with Esc
+      audio.setHidden(true);
+      if (!movieOverlay.hidden && !openingVideo.paused) {
+        openingVideo.pause();
+        movieStopped = true;
+      }
+    } else {
+      audio.setHidden(false);
+      if (movieStopped && !movieOverlay.hidden) openingVideo.play().catch(() => {});
+      movieStopped = false;
+    }
+  });
+
+  // A finger on a touch screen. A tap makes the mouse events the game takes as a click, when the finger lifts;
+  // nothing else does, so the rest is taken here, in the game's own terms (it may be drawn turned on an
+  // upright phone). One finger held still for LONG_PRESS ms is the right button, the game's "back", where
+  // something on screen answers it (a menu, a panel, the album, the save panel); on a gauge, a scroll bar's
+  // thumb, arrow or track it presses that and holds it instead, as the left button held down would. With
+  // nothing up it does nothing (a right click there moves the line on, which a tap does). Once a finger has
+  // moved, its stroke is one of:
+  //   'hold'   it set off on something a drag moves (a gauge, a scroll bar's thumb): pressed there and held,
+  //            and the pointer follows the finger, as a mouse with its button down;
+  //   'pan'    the album's picture is up: it goes with the finger (a mouse moves it by pointing at an edge);
+  //   'swipe'  in a scene with no panel up: down at least SWIPE_ROWS rows, more down than across, opens the
+  //            pause panel;
+  //   'scroll' anywhere else: a list the wheel scrolls goes up and down with the finger.
+  // Two fingers ('pair'): on the album's picture they pinch it nearer and further, a turn of the wheel for
+  // every PINCH_STEP they move apart or together, the picture going with them; a tap of both is the middle
+  // button there (the whole picture again). In a scene, held for SKIP_HOLD ms, they skip for as long as they
+  // stay, as Ctrl held does.
+  const LONG_PRESS = 500;
+  const SKIP_HOLD = 250;
+  const PINCH_STEP = 1.25;
+  const PAIR_TAP = 400;   // ms: two fingers lifted sooner, unmoved, are a tap of both
+  let touch = null;    // the first finger: { id, x, y (where it set off), cx, cy (where it is), from, last (the game's points), kind, t0, timer, target }
+  let pair = null;     // two fingers: { pts: id -> { x, y, x0, y0 }, t0, d (their spread at the last turn), moved, pinched, skipping, timer }
+  let strokeEnd = -1e9; // when the last stroke or hold ended: a browser may still make a tap of it
+  const sceneTouch = () => state.started && !state.ended && movieOverlay.hidden && inGame() && !stage.pause.visible;
+  const middle = () => {
+    const [a, b] = [...pair.pts.values()];
+    return { clientX: (a.x + b.x) / 2, clientY: (a.y + b.y) / 2 };
+  };
+  const spread = () => {
+    const [a, b] = [...pair.pts.values()];
+    return Math.hypot(a.x - b.x, a.y - b.y);
+  };
+  const longPress = () => {
+    if (!touch || touch.kind !== null) return;
+    touch.kind = 'long'; // the tap the browser may still make of it is not one
+    if (!state.started || state.ended || !onStage({ target: touch.target })) return;
+    const at = { clientX: touch.x, clientY: touch.y };
+    if (stage.holdAt(at, true)) {
+      touch.kind = 'hold';
+    } else if (stage.takesBack) {
+      stage.pointerDown({ ...at, button: 2 });
+      navigator.vibrate?.(15);
+    }
+  };
+  const pairSkip = () => {
+    if (!pair || pair.skipping || !sceneTouch()) return;
+    pair.skipping = true;
+    startHeldSkip();
+  };
+  window.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'touch' || !frame.contains(e.target)) return;
+    // the mouse events a browser makes of a finger come as it lifts, before any other finger is down: from
+    // here on they are this finger's, a tap soon after a stroke included
+    if (!touch) strokeEnd = -1e9;
+    if (!touch) {
+      const from = stage.gamePoint(e);
+      touch = { id: e.pointerId, x: e.clientX, y: e.clientY, cx: e.clientX, cy: e.clientY, from, last: from, kind: null, t0: performance.now(), target: e.target };
+      touch.timer = setTimeout(longPress, LONG_PRESS);
+      return;
+    }
+    // a second finger joins the first, unless that one has begun a stroke of its own (one moving the album's
+    // picture becomes a pinch)
+    if (pair || e.pointerId === touch.id || (touch.kind !== null && touch.kind !== 'pan')) return;
+    clearTimeout(touch.timer);
+    touch.kind = 'pair';
+    const at = (x, y) => ({ x, y, x0: x, y0: y });
+    pair = { pts: new Map([[touch.id, at(touch.cx, touch.cy)], [e.pointerId, at(e.clientX, e.clientY)]]), t0: performance.now(), moved: false, pinched: false, skipping: false };
+    pair.d = spread();
+    if (!stage.pans) pair.timer = setTimeout(pairSkip, SKIP_HOLD);
+  });
+  window.addEventListener('pointermove', (e) => {
+    if (pair && pair.pts.has(e.pointerId)) {
+      const p = pair.pts.get(e.pointerId);
+      const before = middle();
+      p.x = e.clientX;
+      p.y = e.clientY;
+      if (Math.hypot(p.x - p.x0, p.y - p.y0) >= TOUCH_SLOP) pair.moved = true;
+      if (stage.pans) {
+        const d = spread();
+        const dir = d >= pair.d * PINCH_STEP ? 1 : d <= pair.d / PINCH_STEP ? -1 : 0;
+        if (dir) {
+          pair.d = d;
+          pair.pinched = true;
+          stage.pinch(dir, middle());
+        }
+        const a = stage.gamePoint(before);
+        const b = stage.gamePoint(middle());
+        stage.touchPan(b.x - a.x, b.y - a.y);
+      } else if (performance.now() - pair.t0 >= SKIP_HOLD) {
+        pairSkip(); // the timer may come late (a page in the background)
+      }
+      return;
+    }
+    if (!touch || e.pointerId !== touch.id) return;
+    touch.cx = e.clientX;
+    touch.cy = e.clientY;
+    if (!touch.kind) {
+      if (Math.hypot(e.clientX - touch.x, e.clientY - touch.y) < TOUCH_SLOP) {
+        if (performance.now() - touch.t0 >= LONG_PRESS) longPress();
+        return;
+      }
+      clearTimeout(touch.timer);
+      if (stage.holdAt({ clientX: touch.x, clientY: touch.y })) {
+        touch.kind = 'hold';
+      } else if (stage.pans) {
+        touch.kind = 'pan';
+      } else {
+        touch.kind = canPause() && !stage.pause.visible && !stage.savePanel.visible ? 'swipe' : 'scroll';
+      }
+    }
+    const p = stage.gamePoint(e);
+    if (touch.kind === 'hold') {
+      stage.pointTo(e);
+    } else if (touch.kind === 'pan') {
+      stage.touchPan(p.x - touch.last.x, p.y - touch.last.y);
+    } else if (touch.kind === 'swipe') {
+      const down = p.y - touch.from.y;
+      if (down >= SWIPE_ROWS && down > 2 * Math.abs(p.x - touch.from.x)) {
+        touch.kind = 'done';
+        openPause();
+      }
+    } else if (touch.kind === 'scroll') {
+      // the finger going up brings the list's later rows up
+      stage.touchScroll(touch.last.y - p.y, touch.last === touch.from);
+    }
+    touch.last = p;
+  });
+  const endTouch = (e) => {
+    if (pair && pair.pts.has(e.pointerId)) {
+      // the pair ends when either finger lifts; the other is let be until it lifts too
+      clearTimeout(pair.timer);
+      if (pair.skipping) endCtrlSkip();
+      if (e.type === 'pointerup' && !pair.moved && !pair.pinched && stage.pans && performance.now() - pair.t0 < PAIR_TAP) {
+        stage.pointerDown({ ...middle(), button: 1 }); // a tap of both on the album's picture: the middle button
+      }
+      pair = null;
+      if (touch) touch.kind = 'done';
+      strokeEnd = performance.now();
+    }
+    if (!touch || e.pointerId !== touch.id) return;
+    clearTimeout(touch.timer);
+    // held long enough, though the timer has not come (a page in the background): a hold all the same
+    if (!touch.kind && e.type === 'pointerup' && performance.now() - touch.t0 >= LONG_PRESS) longPress();
+    if (touch.kind === 'hold') stage.pointerUp({ button: 0 });
+    if (touch.kind) strokeEnd = performance.now();
+    touch = null;
+  };
+  window.addEventListener('pointerup', endTouch);
+  window.addEventListener('pointercancel', endTouch);
+  $('input-import-saves').addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (file) await importSaves(file);
+    e.target.value = '';
+  });
+
 
   // Keys. The original, as installed, takes nothing from the keyboard but Esc (out of full screen), Alt+Enter
   // and Alt+F4. Esc for the pause panel, Space / Enter for a click, Ctrl to skip and L for the language are
@@ -1312,10 +1510,7 @@ function bindEvents() {
       return;
     }
     if (e.key === 'Control') {
-      if (e.repeat || vm.skipMode || !inGame() || stage.pause.visible) return;
-      ctrlSkip = true;
-      vm.skipMode = true;
-      if (!stage.uiActive) vm.userAdvance(); // the line on screen moves on at once
+      if (!e.repeat) startHeldSkip();
     } else if (e.code === 'Space' || e.code === 'Enter') {
       if (!stage.uiActive) {
         e.preventDefault();
@@ -1331,6 +1526,7 @@ function bindEvents() {
 
 // ---- Bootstrap ----
 async function init() {
+  setIcon().catch(() => {}); // Rei's face as the page's icon (icon.js)
   loadSettings();
   applyLayout();
   applyFont();
@@ -1342,7 +1538,7 @@ async function init() {
   stage.albumSeenIndex = (index) => state.seen.has(index);
 
   const ready = (async () => {
-    const [infoRes, trRes] = await Promise.all([fetch('/api/info'), fetch('/api/translations')]);
+    const [infoRes, trRes] = await Promise.all([fetch(at('/api/info')), fetch(at('/api/translations'))]);
     if (!infoRes.ok || !trRes.ok) throw new Error(`the server answered ${infoRes.ok ? trRes.status : infoRes.status}`);
     state.info = await infoRes.json();
     state.translations = await trRes.json();
@@ -1371,6 +1567,7 @@ async function init() {
         front.setLanguage(lang);
       }
     },
+    onPress: () => holdLandscape(), // on a phone: the whole screen, in landscape (orientation.js)
     onStart: async () => {
       await ready;
       state.frontTab = 'play';

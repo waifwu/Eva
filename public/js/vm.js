@@ -160,6 +160,7 @@ export function evalExpr(exprStr, vars, arrays) {
 
 import { SAVE_PLACES } from './panel-data.js';
 import { ROUTE, choiceKey } from './flow.js';
+import { at } from './site.js';
 
 // Click pacing: what may run in a gap between two lines for it to count as silence it can skip
 const SILENT_GAP = /^(%face(2|X|close|closeAll|Formation)?|%timer\.(wait|delta))$/;
@@ -221,7 +222,7 @@ export class ScriptVM {
     this.currentDialogue = null;
 
     // Timing & modes
-    this.timingMode = 'sync'; // 'sync' | 'click'
+    this.timingMode = 'click'; // 'sync' | 'click', as main.js sets it
     this.skipMode = false;
     this.paused = false;
     this._pauseStartedMs = 0;
@@ -303,7 +304,7 @@ export class ScriptVM {
       data = await this.loadScript(stem);
       if (!data) throw new Error(`Failed to load script: ${stem}`);
     } else {
-      const res = await fetch(`/api/script/${encodeURIComponent(stem)}`);
+      const res = await fetch(at(`/api/script/${encodeURIComponent(stem)}`));
       if (!res.ok) throw new Error(`Failed to fetch script: ${stem}`);
       data = await res.json();
     }

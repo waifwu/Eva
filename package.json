@@ -9,6 +9,8 @@
     "verify": "node scripts/verify-scripts.mjs",
     "convert-sound": "node scripts/convert-sound.mjs",
     "trim-pictures": "node scripts/trim-pictures.mjs",
-    "convert-pictures": "node scripts/convert-pictures.mjs"
+    "convert-pictures": "node scripts/convert-pictures.mjs",
+    "build:pages": "node scripts/build-pages.mjs",
+    "check:pages": "node scripts/check-pages.mjs"
   }
 }

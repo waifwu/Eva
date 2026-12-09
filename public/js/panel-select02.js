@@ -288,6 +288,17 @@ export class Select02 {
     if (button === 0 && this.cur) this.cur.drag = -1;
   }
 
+  /** True when a press where the pointer is takes a gauge, which a drag then goes on setting. */
+  holdsAt() {
+    const m = this.cur;
+    if (!m || !m.gauges || m.blink >= 0 || m.click) return false;
+    const at = this._hoverAt(m);
+    if (at < 0 || !m.gauges[at]) return false;
+    const g = this._gaugeRect(m, at);
+    const { x } = this.host.mouse;
+    return x >= g.x - GAUGE.grab && x <= g.x + g.w + GAUGE.grab;
+  }
+
   step() {
     const m = this.cur;
     if (!m) return;

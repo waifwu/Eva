@@ -22,6 +22,8 @@ import { pictureName, letters, letter } from './lettering.js';
 import { andMask } from './and-mask.js';
 import { TITLE_NAMES } from './title-logo.js';
 import { DecodedCache } from './decoded-cache.js';
+import { at, archiveOf, tierOf } from './site.js';
+import { layoutPoint, layoutRect } from './orientation.js';
 
 const MAX_STEPS_PER_PAINT = 18;  // a quarter of a second of catching up, then time is dropped
 // Decoded pictures and films kept, in bytes (decoded-cache.js): about 70 of the largest pictures, and many more
@@ -74,6 +76,7 @@ const MENU = {
   wideFrom: 35,       // and the window gets one tile for every unit above 35 (0x41248c)
   hoverUnit: 16,      // the pointer picks a row over a width of 16 px per unit, 22 units at least
   hoverMin: 22,
+  fingerPad: 20,      // the port's: a finger still picks a row this far left or right of it (and above the first, below the last)
   maxItems: 12,
   blinkFrames: 10,
 };
@@ -95,6 +98,12 @@ const CMND = {
   system: { x: 17, y: 60, w: 54, h: 54, at: { x: 868, y: 45 } },  // x, y: where it is cut from, inside a panel
   reset: { x: 87, y: 92, w: 46, h: 27, at: { x: 938, y: 77 } },
   hoverFrames: 4,                           // frames before a button changes when the pointer enters or leaves
+  // The port's: where a finger still takes SYSTEM and RESET, which are 54 and 46 px across (about 30 and 26
+  // on a phone): SYSTEM the panel's left part under its plate, RESET its right part under the lamps.
+  fingerZone: {
+    system: { x: 850, y: 4, w: 80, h: 128 },
+    reset: { x: 930, y: 44, w: 70, h: 88 },
+  },
 };
 
 export class StageRenderer extends StageCore {
@@ -126,6 +135,10 @@ export class StageRenderer extends StageCore {
     this.albumSeenIndex = () => false;
 
     this.lang = 'en';          // set by the page: pictures with Japanese lettering are lettered in English
+    // Set by the page: the player points with a finger (a touch screen) rather than a mouse. A finger is broad
+    // and hides what it touches, so the smallest buttons answer a little round their edges then, the album's
+    // close box is drawn larger and the pause panel's tab stays out. With a mouse nothing of that changes.
+    this.finger = false;
     // what the three panel widgets get from the stage
     const stage = this;
     const host = {
@@ -134,10 +147,10 @@ export class StageRenderer extends StageCore {
       drawQuad: (ctx, img, sx, sy, sw, sh, dx, dy, dw, dh, cell) => stage._drawQuad(ctx, img, sx, sy, sw, sh, dx, dy, dw, dh, cell),
       seen: (index) => stage.albumSeenIndex(index),
       // the largest picture set that holds a picture (2, 1, 0) or -1: the album's captions name its size
-      picTier: (name) => fetch(`/api/imgtier/${encodeURIComponent(name)}`).then((r) => (r.ok ? r.json() : null))
-        .then((j) => (j && Number.isInteger(j.tier) ? j.tier : -1)).catch(() => -1),
+      picTier: (name) => tierOf(name),
       get mouse() { return stage._mouse; },
       get lang() { return stage.lang; },
+      get finger() { return stage.finger; },
       font: JP_FONT,
     };
     this.select02 = new Select02(host);
@@ -150,6 +163,7 @@ export class StageRenderer extends StageCore {
       loadLine: (url) => stage._fetchBitmap(url).then((b) => (b ? b.img : null)),
       get mouse() { return stage._mouse; },
       get lang() { return stage.lang; },
+      get finger() { return stage.finger; },
       topInset: 0,
       viewW: VIEW_W,
     });
@@ -230,9 +244,9 @@ export class StageRenderer extends StageCore {
     if (p) return p;
     p = (async () => {
       try {
-        const res = await fetch(url);
+        const res = await fetch(at(url));
         if (!res.ok) return null;
-        const arc = res.headers.get('X-Image-Archive') || '';
+        const arc = archiveOf(res);
         // straight alpha, so that the same picture can be a WebGL texture
         let img = await createImageBitmap(await res.blob(), { premultiplyAlpha: 'none' });
         if (mask) img = await withMask(img, mask, arc);
@@ -301,7 +315,7 @@ export class StageRenderer extends StageCore {
     if (!p) {
       p = (async () => {
         try {
-          const res = await fetch(`/api/zdf/${encodeURIComponent(name)}/meta?set=${set}`);
+          const res = await fetch(at(`/api/zdf/${encodeURIComponent(name)}/meta?set=${set}`));
           if (!res.ok) return null;
           const m = await res.json();
           const frames = await Promise.all(Array.from({ length: m.numFrames }, async (_, i) => {
@@ -320,7 +334,7 @@ export class StageRenderer extends StageCore {
 
   async _fetchFrame(url) {
     try {
-      const res = await fetch(url);
+      const res = await fetch(at(url));
       if (!res.ok) return null;
       return await createImageBitmap(await res.blob());
     } catch {
@@ -415,6 +429,66 @@ export class StageRenderer extends StageCore {
       return true;
     }
     return false;
+  }
+
+  /**
+   * A finger set off where `ev` is and moved. When it set off on something a drag moves (a gauge, a scroll
+   * bar's thumb), that is pressed and held at once, as a mouse with its button down would hold it, and the
+   * answer is true; pointTo moves it then, and pointerUp lets go. The panels are asked in the order a press is.
+   * `still`: the finger was held without moving. What a held button means also counts then (a scroll bar's
+   * arrow or track, which go on scrolling while held), as it does not for a stroke, which moves the list.
+   */
+  holdAt(ev, still = false) {
+    this._mouse = this._toCanvas(ev);
+    if (this.pause.visible) return this.pause.holdsAt(still) && this.pause.pointerDown(0);
+    if (this.menu) return false;
+    if (this.select02.active) return this.select02.holdsAt() && this.select02.pointerDown(0);
+    if (this._busy.album || this.album.previewing) return false;
+    if (this._busy.save && this.savePanel.holdsAt(still)) {
+      this.savePanel.hold(); // not left to the next frame: the finger may be off the thumb by then
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * True when something on screen answers the right button, the game's "back": a finger held still is a right
+   * click only then. With nothing up, a right click moves the line on, as a tap does.
+   */
+  get takesBack() {
+    // the exploration menu takes the left button only
+    return this.pause.visible || !!this.menu || this.select02.active || this._busy.album || this._busy.save || this.album.previewing;
+  }
+
+  /** The album's picture is up: a finger's stroke moves it. */
+  get pans() {
+    return this.album.previewing;
+  }
+
+  /** A finger moved the album's picture by (dx, dy) of the window's pixels, right and down. */
+  touchPan(dx, dy) {
+    if (this.album.previewing) this.album.touchPan(dx, dy);
+  }
+
+  /** Two fingers pinched: `dir` is a turn of the wheel (1 up, nearer; -1 down), about the point `ev`. */
+  pinch(dir, ev) {
+    if (this.album.previewing) this.album.zoomAt(dir, this._toCanvas(ev));
+  }
+
+  /**
+   * A finger's stroke on a list: `dy` of the game window's pixels up since the last (`fresh` at its start),
+   * which bring the list's later rows up. Lists the wheel scrolls take it; true when one did.
+   */
+  touchScroll(dy, fresh) {
+    if (this.pause.visible) return this.pause.touchScroll(dy, fresh) !== false;
+    if (this.menu || this.select02.active) return false;
+    if (this._busy.save) return this.savePanel.touchScroll(dy, fresh) !== false;
+    return false;
+  }
+
+  /** The pointer is where `ev` is: a finger moving makes no mouse events. */
+  pointTo(ev) {
+    this._mouse = this._toCanvas(ev);
   }
 
   pointerUp(ev) {
@@ -603,9 +677,15 @@ export class StageRenderer extends StageCore {
   }
 
   _toCanvas(ev) {
-    const r = this.canvas.getBoundingClientRect();
+    const r = layoutRect(this.canvas);
     if (!r.width || !r.height) return { x: -1, y: -1 };
-    return { x: ((ev.clientX - r.left) / r.width) * VIEW_W, y: ((ev.clientY - r.top) / r.height) * WIN_H };
+    const p = layoutPoint(ev.clientX, ev.clientY); // the game may be turned on a phone (orientation.js)
+    return { x: ((p.x - r.left) / r.width) * VIEW_W, y: ((p.y - r.top) / r.height) * WIN_H };
+  }
+
+  /** Where a pointer event is in the game window's pixels (it may be outside them). */
+  gamePoint(ev) {
+    return this._toCanvas(ev);
   }
 
   /** The pointer as the band's things see it: they are drawn `_lift` rows above their places. */
@@ -625,8 +705,8 @@ export class StageRenderer extends StageCore {
     sc.style.display = this._split ? 'block' : 'none';
     this._lift = 0;
     if (!this._split) return;
-    const frame = this._frame.getBoundingClientRect();
-    const win = this.canvas.getBoundingClientRect();
+    const frame = layoutRect(this._frame);
+    const win = layoutRect(this.canvas);
     if (!frame.width || !frame.height || !win.width) return;
     const rows = PIC_H - 1;                                  // the cover's top edge is one row inside the picture
     const su = win.width / VIEW_W;
@@ -782,6 +862,18 @@ export class StageRenderer extends StageCore {
     const g = m.geom || (m.geom = this._menuGeometry(m));
     const { x, y } = this._bandMouse();
     m.hover = -1;
+    if (this.finger) {
+      // A finger (the port's): a row's text and the room round it, the rows meeting halfway across the
+      // gap between them, so that a touch between two rows still picks the nearer
+      const pad = MENU.fingerPad;
+      if (x < g.textX - pad || x >= g.textX + g.hoverW + 1 + pad) return;
+      const gap = MENU.pitch - MENU.textH;
+      for (let i = 0; i < g.n; i++) {
+        const top = g.textTops[i] - Math.floor(gap / 2);
+        if (y >= (i ? top : top - pad) && y < (i === g.n - 1 ? top + MENU.pitch + pad : top + MENU.pitch)) m.hover = i;
+      }
+      return;
+    }
     // a row answers over its text only (sub_00412fe0): not left of it and not in the 5 px between two rows
     if (x < g.textX || x >= g.textX + g.hoverW + 1) return;
     for (let i = 0; i < g.n; i++) {
@@ -838,9 +930,18 @@ export class StageRenderer extends StageCore {
   _cmndHit() {
     const c = this.cmnd;
     const { x, y } = this._bandMouse();
+    const inside = (r) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
     for (const k of c.keys) {
-      const r = this._cmndRect(k);
-      if (x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h) return k;
+      if (inside(this._cmndRect(k))) return k;
+    }
+    // A finger: SYSTEM and RESET, small buttons, take the rest of their panel too, SYSTEM its left part and
+    // RESET its right, below the lamps. Only where no button is.
+    if (this.finger) {
+      const top = WIN_H - CMND.bottomUp - CMND.cell.h;
+      for (const k of ['system', 'reset']) {
+        const z = CMND.fingerZone[k];
+        if (c.keys.includes(k) && inside({ x: CMND.left + z.x, y: top + z.y, w: z.w, h: z.h })) return k;
+      }
     }
     return null;
   }
@@ -1437,7 +1538,7 @@ function pixelsOf(img) {
  * colours are read back as they are. A picture whose mask is not found is shown as it is.
  */
 async function withMask(img, mask, arc) {
-  const res = await fetch(`/api/img/${encodeURIComponent(mask)}${arc ? `?arc=${encodeURIComponent(arc)}` : ''}`);
+  const res = await fetch(at(`/api/img/${encodeURIComponent(mask)}${arc ? `?arc=${encodeURIComponent(arc)}` : ''}`));
   if (!res.ok) return img;
   const m = await createImageBitmap(await res.blob(), { premultiplyAlpha: 'none' });
   const { width, height } = img;

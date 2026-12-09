@@ -24,7 +24,7 @@
  * logo (BG02tl01, BG02tl02) is the exception: it is lettered anew on a picture of its size (title-logo.js).
  */
 
-import { pictureWords } from './ui-words.js';
+import { pictureWords, fingerHintWords } from './ui-words.js';
 import { TITLE_NAMES, letterLogo } from './title-logo.js';
 
 /** The lines, drawn in place of the pictures of the same size. */
@@ -185,6 +185,14 @@ export async function letter(name, img, lang = 'en') {
   } catch {
     return img;
   }
+}
+
+/**
+ * The album's hint for a finger (the port's), as a canvas of msg0001's size `w` x `h`: lettered as that line
+ * is in English and Russian, in `lang`, Japanese included.
+ */
+export function fingerHint(lang, w, h) {
+  return line({ ...LINES.msg0001, text: fingerHintWords(lang) }, w, h);
 }
 
 /**

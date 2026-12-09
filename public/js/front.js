@@ -5,7 +5,7 @@
  * game is started.
  *
  * It is dressed as the game's title screen and panels. The ground, the lettering and the copyright line are
- * the title's own pictures (BG02, BG02tl01, BG02tl02, BG02COPY), read from the player's copy of the game like
+ * the title's own pictures (BG02, BG02tl01, BG02tl02, BG02COPY), read from the game's files like
  * every other picture. The tabs and Start are the title menu's boxes (select2) with the port's orange light
  * in their glass, and the chosen one flashes as the title's does before it goes on. The pages are the Pause
  * Panel's screen: the honeycomb, brackets in the corners, the head with its warning stripes, capitals and
@@ -17,6 +17,7 @@
  */
 import { panelWords, menuLabel } from './ui-words.js';
 import { letter } from './lettering.js';
+import { at, staticCopy } from './site.js';
 
 const TABS = ['about', 'download', 'play'];
 const LANGS = ['en', 'ru', 'ja'];
@@ -54,8 +55,14 @@ const WORDS = {
     about: {
       lead: [
         'A port of Neon Genesis Evangelion: Girlfriend of Steel Special Edition, the 2006 Windows release, that plays in a web browser.',
-        'It runs the game\'s own 62 scripts on the game\'s own files: the pictures, voices, music, menus and timing are the original\'s, in English, Russian or Japanese. It needs a copy of the 2006 Special Edition, which it reads from a folder on your computer.',
+        'It runs the game\'s own 62 scripts on the game\'s own files: the pictures, voices, music, menus and timing are the original\'s, in English, Russian or Japanese.',
       ],
+      // the end of the last lead paragraph, so it starts with the space between the two (Japanese has none):
+      // where the game's files come from, a static copy such as the site or a folder on the server's computer
+      files: {
+        site: ' This site brings the game\'s files with it, so there is nothing to install and no copy of the game to bring.',
+        folder: ' It reads them from a copy of the 2006 Special Edition, in a folder on this computer.',
+      },
       addsTitle: 'What the port adds',
       addsLead: 'The extras are on the Pause Panel, which Esc opens in a scene. It is made from the save panel\'s own artwork, so it looks like a panel of the game.',
       main: [
@@ -111,8 +118,21 @@ const WORDS = {
         ['Ctrl (hold)', 'Skip'],
         ['Esc', 'Pause Panel'],
         ['Right click', 'Back'],
+        ['Wheel', 'Scroll a list, zoom an album picture'],
+        ['Middle button', 'The whole album picture again'],
         ['L', 'Change language'],
         ['Alt + Enter', 'Full screen'],
+      ],
+      touch: 'Touch screen',
+      touchKeys: [
+        ['Tap', 'Next line, or the button under the finger'],
+        ['Swipe down, the PAUSE tab', 'Pause Panel'],
+        ['Touch and hold', 'Back, as a right click'],
+        ['Two fingers (hold)', 'Skip'],
+        ['Drag', 'Gauges, scroll bars, lists'],
+        ['Pinch, drag', 'Zoom and move an album picture'],
+        ['Two-finger tap', 'The whole album picture again'],
+        ['Pause Panel, Settings', 'Language, full screen'],
       ],
       failed: 'The game could not be loaded:',
     },
@@ -131,8 +151,12 @@ const WORDS = {
     about: {
       lead: [
         'Порт Neon Genesis Evangelion: Girlfriend of Steel Special Edition, издания для Windows 2006 года, который работает в браузере.',
-        'Он исполняет 62 сценария самой игры на её собственных файлах: картинки, голоса, музыка, меню и тайминги остаются как в оригинале, на английском, русском или японском. Нужна копия Special Edition 2006 года: порт читает её из папки на вашем компьютере.',
+        'Он исполняет 62 сценария самой игры на её собственных файлах: картинки, голоса, музыка, меню и тайминги остаются как в оригинале, на английском, русском или японском.',
       ],
+      files: {
+        site: ' Этот сайт отдаёт файлы игры вместе с портом, так что ничего не нужно устанавливать и своя копия игры не нужна.',
+        folder: ' Он читает их из копии Special Edition 2006 года, из папки на этом компьютере.',
+      },
       addsTitle: 'Что добавляет порт',
       addsLead: 'Дополнения собраны на панели паузы, которую открывает Esc во время сцены. Она сделана из графики панели сохранений и выглядит как панель самой игры.',
       main: [
@@ -188,8 +212,21 @@ const WORDS = {
         ['Ctrl (удерживать)', 'Пропуск'],
         ['Esc', 'Панель паузы'],
         ['Правый щелчок', 'Назад'],
+        ['Колесо мыши', 'Прокрутка списка, масштаб картинки в альбоме'],
+        ['Средняя кнопка', 'Снова вся картинка в альбоме'],
         ['L', 'Сменить язык'],
         ['Alt + Enter', 'Полный экран'],
+      ],
+      touch: 'Сенсорный экран',
+      touchKeys: [
+        ['Касание', 'Следующая реплика или кнопка под пальцем'],
+        ['Свайп вниз, вкладка ПАУЗА', 'Панель паузы'],
+        ['Удерживать палец', 'Назад, как правый щелчок'],
+        ['Два пальца (удерживать)', 'Пропуск'],
+        ['Перетаскивание', 'Ползунки, полосы прокрутки, списки'],
+        ['Щипок, перетаскивание', 'Масштаб и сдвиг картинки в альбоме'],
+        ['Касание двумя пальцами', 'Снова вся картинка в альбоме'],
+        ['Панель паузы, Настройки', 'Язык, полный экран'],
       ],
       failed: 'Не удалось загрузить игру:',
     },
@@ -208,8 +245,12 @@ const WORDS = {
     about: {
       lead: [
         '『新世紀エヴァンゲリオン 鋼鉄のガールフレンド 特別編』（2006年・Windows版）を、ウェブブラウザで遊べるようにした移植版です。',
-        'ゲーム本来の62本のスクリプトを、ゲーム自身のデータで動かします。画像・音声・音楽・メニュー・タイミングはオリジナルのままで、英語・ロシア語・日本語に対応しています。2006年版「特別編」のデータが必要で、お使いのコンピューターのフォルダから読み込みます。',
+        'ゲーム本来の62本のスクリプトを、ゲーム自身のデータで動かします。画像・音声・音楽・メニュー・タイミングはオリジナルのままで、英語・ロシア語・日本語に対応しています。',
       ],
+      files: {
+        site: 'ゲームのデータはこのサイトが一緒に配信するので、インストールもゲーム本体も必要ありません。',
+        folder: 'データは、このコンピューターのフォルダにある2006年版「特別編」から読み込みます。',
+      },
       addsTitle: '移植版で加わったもの',
       addsLead: '追加機能はポーズパネルにまとめてあります（シーン中に Esc で開きます）。セーブパネルの画像から作られていて、ゲームのパネルと同じ見た目です。',
       main: [
@@ -265,8 +306,21 @@ const WORDS = {
         ['Ctrl（押し続ける）', 'スキップ'],
         ['Esc', 'ポーズパネル'],
         ['右クリック', '戻る'],
+        ['ホイール', 'リストのスクロール、アルバム画像の拡大・縮小'],
+        ['中ボタン', 'アルバム画像を全体表示に戻す'],
         ['L', '言語の切り替え'],
         ['Alt + Enter', 'フルスクリーン'],
+      ],
+      touch: 'タッチ画面',
+      touchKeys: [
+        ['タップ', '次の台詞、指の下のボタン'],
+        ['下にスワイプ・PAUSEタブ', 'ポーズパネル'],
+        ['長押し', '戻る（右クリックと同じ）'],
+        ['2本指（押し続ける）', 'スキップ'],
+        ['ドラッグ', 'ゲージ・スクロールバー・リスト'],
+        ['ピンチ・ドラッグ', 'アルバム画像の拡大・縮小と移動'],
+        ['2本指でタップ', 'アルバム画像を全体表示に戻す'],
+        ['ポーズパネルの設定', '言語・フルスクリーン'],
       ],
       failed: 'ゲームを読み込めませんでした：',
     },
@@ -328,13 +382,15 @@ function hexTile() {
 
 export class FrontPage {
   /**
-   * `onLanguage(lang)` when a language is picked, `onStart()` when Start has flashed (a promise; if it
-   * fails, the page says so and Start can be pressed again), `onTab(tab)` when the tab changes.
+   * `onLanguage(lang)` when a language is picked, `onPress()` in the click on Start (what a browser allows only
+   * in a click), `onStart()` when Start has flashed (a promise; if it fails, the page says so and Start can be
+   * pressed again), `onTab(tab)` when the tab changes.
    */
-  constructor(root, { lang = 'en', tab = '', onLanguage, onStart, onTab } = {}) {
+  constructor(root, { lang = 'en', tab = '', onLanguage, onPress, onStart, onTab } = {}) {
     this.root = root;
     this.lang = LANGS.includes(lang) ? lang : 'en';
     this.onLanguage = onLanguage || (() => {});
+    this.onPress = onPress || (() => {});
     this.onStart = onStart || (() => {});
     this.onTab = onTab || (() => {});
     this.tab = '';
@@ -432,11 +488,12 @@ export class FrontPage {
 
     const copy = el('footer', { class: 'front-copy' },
       el('img', {
-        src: '/api/img/BG02COPY?arc=bg02', width: 401, height: 34, decoding: 'async', loading: 'lazy',
+        src: at('/api/img/BG02COPY?arc=bg02'), width: 401, height: 34, decoding: 'async', loading: 'lazy',
         alt: '© 1997, 2006 GAINAX  © 2006 CYBERFRONT',
       }));
     copy.querySelector('img').addEventListener('error', (e) => e.target.replaceWith(e.target.alt));
 
+    R.style.setProperty('--front-ground', `url("${at('/api/img/BG02?arc=bg02')}")`);
     R.append(el('div', { class: 'front-ground', 'aria-hidden': 'true' }), head, screen, copy);
   }
 
@@ -455,7 +512,9 @@ export class FrontPage {
   _about() {
     const W = WORDS.en.about;
     return el('div', { class: 'front-about' },
-      el('div', { class: 'front-lead' }, W.lead.map((_, i) => el('p', { k: `about.lead.${i}` }))),
+      el('div', { class: 'front-lead' }, W.lead.map((_, i) => el('p', {},
+        el('span', { k: `about.lead.${i}` }),
+        i === W.lead.length - 1 ? el('span', { k: `about.files.${staticCopy ? 'site' : 'folder'}` }) : null))),
       el('section', { class: 'front-sect' },
         this._sectTitle('about.addsTitle'),
         el('p', { class: 'front-note', k: 'about.addsLead' }),
@@ -510,7 +569,10 @@ export class FrontPage {
     this.startButton.addEventListener('click', () => this._start());
     this.error = el('p', { class: 'front-error', role: 'alert', hidden: true });
 
-    const keys = WORDS.en.play.keys;
+    // the mouse and keyboard, then a touch screen's fingers
+    const list = (name) => el('dl', {}, WORDS.en.play[name].map((_, i) => el('div', {},
+      el('dt', { k: `play.${name}.${i}.0` }),
+      el('dd', { k: `play.${name}.${i}.1` }))));
     return el('div', { class: 'front-play' },
       langs,
       el('div', { class: 'front-go' },
@@ -518,9 +580,10 @@ export class FrontPage {
         this.error,
         el('div', { class: 'front-keys' },
           this._sectTitle('play.controls'),
-          el('dl', {}, keys.map((_, i) => el('div', {},
-            el('dt', { k: `play.keys.${i}.0` }),
-            el('dd', { k: `play.keys.${i}.1` })))))));
+          list('keys')),
+        el('div', { class: 'front-keys' },
+          this._sectTitle('play.touch'),
+          list('touchKeys'))));
   }
 
   // ---------------------------------------------------------------- the game's pictures
@@ -528,7 +591,7 @@ export class FrontPage {
   async _art() {
     this.root.style.setProperty('--front-grid', `url("${hexTile()}")`);
     try {
-      const img = await loadImage('/api/img/select2?arc=frame');
+      const img = await loadImage(at('/api/img/select2?arc=frame'));
       const c = document.createElement('canvas');
       c.width = img.width;
       c.height = img.height;
@@ -583,7 +646,7 @@ export class FrontPage {
   }
 
   _logoSrc(name, lang) {
-    const url = `/api/img/${name}?arc=bg02`;
+    const url = at(`/api/img/${name}?arc=bg02`);
     if (lang === 'ja') return Promise.resolve(url);
     const key = `${name}#${lang}`;
     if (!this._logoUrls.has(key)) {
@@ -638,6 +701,7 @@ export class FrontPage {
   _start() {
     if (this._starting) return;
     this._starting = true;
+    this.onPress();
     this._failure = null;
     this.error.hidden = true;
     const b = this.startButton;

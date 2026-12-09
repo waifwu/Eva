@@ -16,6 +16,7 @@ import {
   readSlice,
 } from './decoders.mjs';
 import { parseScript } from './script-parser.mjs';
+import { filmOrder, pictureOrder, soundOrder } from '../public/js/asset-paths.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = path.resolve(__dirname, '..');
@@ -263,22 +264,11 @@ export function createAssetStore(seDir = SE_DIR, ruDir = RU_DIR, soundDir = soun
   const isFilm = (e) => (e.kind ? e.kind === 'film' : ['DFS1', 'DFS0'].includes(head(e).toString('ascii')));
   const readWebp = (e, [offset, size] = [e.offset, e.size]) => readSlice(fds.get(e.file), offset, size);
 
-  /**
-   * Where a picture is looked for. `set` is the game's EVENT_TEXTURE_SIZE setting less one (0, 1 or 2): the
-   * original tries the 1894-wide set only at 2, the 1024-wide set at 1 and 2, and the 740-wide set always
-   * (sub_00432bf0); the sets it would not try come last here, so that a picture is still found. `only` keeps
-   * the search to `preferredArc` (the title's picture is always the 740-wide one).
-   */
+  /** A picture, looked for in the sets in pictureOrder's order (asset-paths.js). */
   function findImageEntry(name, preferredArc, set = null, only = false) {
     const key = name.replace(/\.[^.]+$/, '').toLowerCase();
     const bmpName = `${key}.bmp`;
-    const bySize = set === 2 ? ['eve2048', 'eve1024', 'event']
-      : set === 1 ? ['eve1024', 'event', 'eve2048']
-        : set === 0 ? ['event', 'eve1024', 'eve2048']
-          : ['eve1024', 'event', 'eve2048'];
-    const rest = [...bySize, 'bg02', 'frame', 'stafroll'];
-    const order = only && preferredArc ? [preferredArc] : preferredArc ? [preferredArc, ...rest] : rest;
-    for (const arc of order) {
+    for (const arc of pictureOrder(preferredArc, set, only)) {
       const idx = sets[arc];
       if (!idx) continue;
       const hit = idx.map.get(bmpName) || idx.map.get(key);
@@ -335,17 +325,18 @@ export function createAssetStore(seDir = SE_DIR, ruDir = RU_DIR, soundDir = soun
     return entry ? sendable(entry) : null;
   }
 
-  /** Where a film is: the sets the picture setting allows, largest first, as the original looks for one. */
+  /**
+   * Where a film is: the sets the picture setting allows, largest first, as the original looks for one, then
+   * the 740-wide set, which holds pictures too (filmOrder, asset-paths.js).
+   */
   function findFilmEntry(name, set = 2) {
     const key = name.replace(/\.[^.]+$/, '').toLowerCase();
     const zdfName = `${key}.zdf`;
-    // the 1894-wide set only holds a few films
-    for (const arc of set >= 2 ? ['film2048', 'film1024'] : set === 1 ? ['film1024'] : []) {
+    for (const arc of filmOrder(set)) {
       const entry = sets[arc]?.map.get(zdfName) || sets[arc]?.map.get(key) || null;
-      if (entry) return entry;
+      if (entry && (arc !== 'event' || isFilm(entry))) return entry;
     }
-    const cand = sets.event.map.get(zdfName) || sets.event.map.get(key);
-    return cand && isFilm(cand) ? cand : null;
+    return null;
   }
 
   function getZdf(name, set = 2) {
@@ -434,10 +425,7 @@ export function createAssetStore(seDir = SE_DIR, ruDir = RU_DIR, soundDir = soun
 
   function findAudio(name, preferredArc) {
     const key = name.replace(/\.[^.]+$/, '').toLowerCase();
-    const order = preferredArc
-      ? [preferredArc, 'voice', 'se', 'music']
-      : ['voice', 'se', 'music'];
-    for (const arc of order) {
+    for (const arc of soundOrder(preferredArc)) {
       // the converted copy when there is one: it is what plays once the WAV archives are gone
       const hit = sound?.archives[arc]?.get(key) || bins[arc]?.map.get(key);
       if (hit) return hit;
@@ -599,7 +587,7 @@ const CHAPTERS = [
  * another up to the climax, whose endings share the place after it. The chapter list uses it to know which
  * chapters a player has reached. Scripts off that path (title, album, tests) have none.
  */
-function storyOrder(store) {
+export function storyOrder(store) {
   const stemOf = (s) => String(s || '').trim().replace(/\.[^.]+$/, '').toLowerCase();
   const loads = new Map();
   for (const [stem, s] of store.scripts) {
@@ -622,15 +610,33 @@ function storyOrder(store) {
   return order;
 }
 
-export function startServer(port = PORT) {
-  const store = createAssetStore();
-  const order = storyOrder(store);
-  const ruIdList = Array.from(store.ruTextBmp.map.keys());
-  let linesText = null;
+/** What the page is told of the game at /api/info (and a static copy's data/info.json). */
+export function siteInfo(store) {
+  return {
+    scriptsCount: store.scripts.size,
+    enSubtitlesCount: store.sets.textbmp.list.length,
+    ruSubtitlesCount: store.ruTextBmp.map.size,
+    albumCount: store.albumCgs.length,
+    hasOpeningMovie: fs.existsSync(path.join(PUBLIC_DIR, 'movie', 'opening.mp4')),
+    chapters: CHAPTERS,
+    storyOrder: storyOrder(store),
+  };
+}
+
+/** The text of every line (data/lines.json), or null when there is none: the lines stay pictures then. */
+export function readLinesText() {
   try {
     const j = JSON.parse(fs.readFileSync(LINES_PATH, 'utf-8'));
-    linesText = { en: j.en || {}, ru: j.ru || {} };
-  } catch { /* no file: the lines stay pictures whatever the font */ }
+    return { en: j.en || {}, ru: j.ru || {} };
+  } catch {
+    return null;
+  }
+}
+
+export function startServer(port = PORT) {
+  const store = createAssetStore();
+  const ruIdList = Array.from(store.ruTextBmp.map.keys());
+  const linesText = readLinesText();
 
   const server = http.createServer((req, res) => {
     try {
@@ -644,16 +650,12 @@ export function startServer(port = PORT) {
         return;
       }
 
+      // a static copy (scripts/build-pages.mjs) lists its files here; served from the server, the page asks it
+      if (p === '/site.json') {
+        return sendJson(res, null);
+      }
       if (p === '/api/info') {
-        return sendJson(res, {
-          scriptsCount: store.scripts.size,
-          enSubtitlesCount: store.sets.textbmp.list.length,
-          ruSubtitlesCount: ruIdList.length,
-          albumCount: store.albumCgs.length,
-          hasOpeningMovie: fs.existsSync(path.join(PUBLIC_DIR, 'movie', 'opening.mp4')),
-          chapters: CHAPTERS,
-          storyOrder: order,
-        });
+        return sendJson(res, siteInfo(store));
       }
 
       if (p === '/api/translations') {

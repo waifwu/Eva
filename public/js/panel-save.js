@@ -57,6 +57,10 @@ const SAVE = {
   arrowRepeat: 8,     // frames between steps while an arrow is held (+0x504)
   trackRepeat: 12,    // frames between pages while the track is held (+0x508)
   hoverFrames: 2,     // frames per cell of the pointed-at animations (sub_0040d9e0(2, 4))
+  // The port's, for a finger: the scroll bar's pieces answer over the panel's margin left of the slots too,
+  // from x 30 to just short of the slot bars (x 113), and the arrows above and below it, where nothing else is.
+  // The arrows are 31 px across, about 17 on a phone.
+  finger: { x: 30, w: 79, upY: 70, upH: 61, downY: 493, downH: 67 },
 };
 
 // What the port's pause panel takes over from this one: the place, the slide, the see-through inside and RETURN.
@@ -151,6 +155,8 @@ export class SavePanel {
     this._repeat = null;     // { dir, n } while an arrow is held
     this._trackN = 0;
     this._drag = null;       // { y } while the thumb is held
+    this._touchPx = 0;       // how far a finger's stroke has moved the list, short of a row
+    this._touchRows = 0;     // rows a finger's stroke has moved the list, not yet scrolled
   }
 
   // ---------------------------------------------------------------- script side
@@ -249,6 +255,41 @@ export class SavePanel {
     return used;
   }
 
+  /**
+   * True when a press where the pointer is takes the scroll bar's thumb, which a drag then moves. `still` (a
+   * finger held without moving): an arrow or the track too, which go on scrolling while held, as with a mouse.
+   */
+  holdsAt(still = false) {
+    if (!this._pending || this._state === 0) return false;
+    const m = this.host.mouse;
+    if (!(m.x >= 0 && m.y >= 0)) return false;
+    if (hit(this._hitRect(this._thumb), m)) return true;
+    return still && [this._up, this._track, this._down].some((c) => hit(this._hitRect(c), m));
+  }
+
+  /**
+   * What holdsAt found is held now, as by a mouse's button held down: the thumb is dragged, an arrow or the
+   * track is pressed. A finger's stroke or hold, which pointerUp ends as it ends a press.
+   */
+  hold() {
+    this._leftDown = true;
+    if (hit(this._hitRect(this._thumb), this.host.mouse)) this._drag = { y: this.host.mouse.y };
+    else this._leftLatch = true;
+  }
+
+  /**
+   * A finger's stroke on the panel, `dy` of the window's pixels up since the last (`fresh` at its start): the
+   * list goes with the finger, a row for every 90 px it moves.
+   */
+  touchScroll(dy, fresh) {
+    if (!this._pending || this._state === 0) return false;
+    if (fresh) this._touchPx = 0;
+    this._touchPx += dy;
+    const n = Math.trunc(this._touchPx / SAVE.bar.pitch);
+    if (n) { this._touchRows += n; this._touchPx -= n * SAVE.bar.pitch; }
+    return true;
+  }
+
   /** One row per frame at most, in the direction of the last turn (0x5012cc); tiny deltas are ignored. */
   wheel(deltaY) {
     if (!this._pending || this._state === 0) return false;
@@ -296,6 +337,7 @@ export class SavePanel {
     const m = this.host.mouse;
     const inside = m.x >= 0 && m.y >= 0;
     if (this._wheel) { this._scroll(this._wheel); this._wheel = 0; }
+    if (this._touchRows) { this._scroll(this._touchRows); this._touchRows = 0; }
 
     // An arrow keeps stepping while the button is down, wherever the pointer goes (the report names only
     // the button).
@@ -304,7 +346,7 @@ export class SavePanel {
       else if (++this._repeat.n >= SAVE.arrowRepeat) { this._repeat.n = 0; this._scroll(this._repeat.dir); }
     }
 
-    const thumb = this._rect(this._thumb);
+    const thumb = this._hitRect(this._thumb);
     if (this._drag) {
       if (!this._leftDown) this._drag = null;
       else if (inside) {
@@ -320,7 +362,7 @@ export class SavePanel {
     // Track held: a page at once, then one every 12 frames, towards the pointer. The pointer is compared
     // with the thumb's top edge (the edge the original uses is not known). The button only has to be down
     // with the pointer over the track; where it went down does not matter (the track polls the button).
-    if (this._leftDown && !this._drag && inside && hit(this._rect(this._track), m) && !hit(thumb, m)) {
+    if (this._leftDown && !this._drag && inside && hit(this._hitRect(this._track), m) && !hit(thumb, m)) {
       if (this._trackN === 0) this._scroll(m.y < thumb.y ? -SAVE.page : SAVE.page);
       this._trackN = (this._trackN + 1) % SAVE.trackRepeat;
     } else {
@@ -336,7 +378,7 @@ export class SavePanel {
     if (m.x >= 0 && m.y >= 0) {
       for (const c of this._ctrls) {
         if (c.kind === 'track' || c.kind === 'thumb') continue;   // single pictures, not buttons
-        const r = this._rect(c);
+        const r = this._hitRect(c);
         if (r && hit(r, m)) { h = c; break; }
       }
     }
@@ -462,6 +504,18 @@ export class SavePanel {
     let y = top + d.at.y;
     if (c.kind === 'thumb') y += Math.min(SAVE.thumbRange, Math.floor((this._top * SAVE.thumbSpan) / SAVE.maxTop));
     return { x: SAVE.x + d.at.x, y, w: d.w, h: d.h };
+  }
+
+  /** Where a control answers the pointer: where it is drawn; for a finger, the scroll bar's pieces a margin wider. */
+  _hitRect(c) {
+    const r = this._rect(c);
+    if (!r || !this.host.finger || (c.kind !== 'arrow' && c.kind !== 'track' && c.kind !== 'thumb')) return r;
+    const F = SAVE.finger;
+    const x = SAVE.x + F.x;
+    const top = this._panelTop();
+    if (c.code === 101) return { x, y: top + F.upY, w: F.w, h: F.upH };
+    if (c.code === 102) return { x, y: top + F.downY, w: F.w, h: F.downH };
+    return { x, y: r.y, w: F.w, h: r.h };
   }
 
   /**

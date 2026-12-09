@@ -2,3 +2,7 @@
 node_modules/
 game-data/
 *.log
+# the static copy for Cloudflare Pages (npm run build:pages), which holds the game's files
+dist/
+# Wrangler's local cache, with the Cloudflare account it signed in to
+.wrangler/
