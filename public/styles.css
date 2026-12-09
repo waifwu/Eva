@@ -214,11 +214,14 @@ html, body {
 .front :is(button, a, label, input) { cursor: pointer; }
 .front :is(button, a):focus-visible { outline: 2px solid var(--front-amber); outline-offset: 3px; }
 
-/* the title screen's ground (BG02, set by front.js), dark at the edges as it is under the title */
+/* the title screen's ground (BG02, set by front.js), dark at the edges as it is under the title. Being fixed,
+   it belongs to the browser window rather than to the page, so the pointer passes through it: a wheel or a
+   finger on the sides, where only the ground shows, then scrolls the page as it does elsewhere. */
 .front-ground {
   position: fixed;
   inset: 0;
   z-index: -1;
+  pointer-events: none;
   background: #000 var(--front-ground) center / cover no-repeat;
 }
 
