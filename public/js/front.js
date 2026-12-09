@@ -28,9 +28,16 @@ const REPO_TEXT = 'github.com/waifwu/Eva';
 // The port's apps, each a file of the newest release under a name that stays the same from release to
 // release (desktop/, android/), so that its address here starts the download of the newest one.
 const RELEASE = `${REPO}/releases/latest/download`;
-const APPS = { windows: `${RELEASE}/GirlfriendOfSteel-Setup.exe`, android: `${RELEASE}/GirlfriendOfSteel.apk` };
-// an Android phone is shown its own app first
-const APP_ORDER = /Android/i.test(navigator.userAgent) ? ['android', 'windows'] : ['windows', 'android'];
+const APPS = {
+  windows: `${RELEASE}/GirlfriendOfSteel-Setup.exe`,
+  mac: `${RELEASE}/GirlfriendOfSteel.dmg`,
+  android: `${RELEASE}/GirlfriendOfSteel.apk`,
+};
+// An Android phone and a Mac are shown their own app first. (An iPad says it is a Mac; it has a touch
+// screen, which no Mac has.)
+const APP_ORDER = /Android/i.test(navigator.userAgent) ? ['android', 'windows', 'mac']
+  : /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints < 2 ? ['mac', 'windows', 'android']
+    : ['windows', 'mac', 'android'];
 // Pictures of the port's three main extras, taken from the port early in the story (Chapters 1 and 2).
 const SHOTS = [
   { src: '/img/about-flowchart.webp', width: 768, height: 500 },
@@ -118,6 +125,11 @@ const WORDS = {
           title: 'Windows',
           text: 'The whole game in one installer, about 890 MB. It plays without a connection, keeps its saves on your computer and updates itself.',
           note: 'The installer is not signed, so Windows shows an "unknown publisher" notice the first time: choose More info, then Run anyway.',
+        },
+        mac: {
+          title: 'macOS',
+          text: 'The whole game in one app, about 900 MB, for Macs with Apple silicon (M1 and later) on macOS 13 or later; it does not run on Intel Macs. It plays without a connection, keeps its saves on your Mac and tells you when a newer version is out.',
+          note: 'The app is not signed with an Apple certificate, so macOS will not open it the first time. Try to open it and press Done in the notice, then open System Settings > Privacy & Security and, under Security, choose Open Anyway. That is needed only once.',
         },
         android: {
           title: 'Android',
@@ -227,6 +239,11 @@ const WORDS = {
           text: 'Вся игра в одном установщике, около 890 МБ. Работает без подключения к интернету, хранит сохранения на вашем компьютере и обновляется само.',
           note: 'Установщик не подписан, поэтому в первый раз Windows покажет предупреждение о неизвестном издателе: нажмите «Подробнее», затем «Выполнить в любом случае».',
         },
+        mac: {
+          title: 'macOS',
+          text: 'Вся игра в одном приложении, около 900 МБ, для Mac с процессором Apple (M1 и новее) на macOS 13 и новее; на Mac с процессором Intel не работает. Работает без подключения к интернету, хранит сохранения на вашем Mac и сообщает, когда выходит новая версия.',
+          note: 'Приложение не подписано сертификатом Apple, поэтому в первый раз macOS его не откроет. Попробуйте открыть его и закройте предупреждение, затем откройте «Системные настройки» > «Конфиденциальность и безопасность» и в разделе «Безопасность» нажмите «Все равно открыть». Это нужно сделать только один раз.',
+        },
         android: {
           title: 'Android',
           text: 'Вся игра в одном приложении, около 790 МБ, для Android 8 и новее. Работает без подключения к интернету, хранит сохранения на вашем телефоне и сообщает, когда выходит новая версия.',
@@ -334,6 +351,11 @@ const WORDS = {
           title: 'Windows',
           text: 'ゲーム全体をひとつのインストーラーに収めています（約890 MB）。インターネットに接続しなくても遊べ、セーブデータはお使いのパソコンに保存され、アプリは自動で更新されます。',
           note: 'インストーラーは署名されていないため、初回はWindowsが「不明な発行元」の警告を表示します。「詳細情報」を選び、「実行」を押してください。',
+        },
+        mac: {
+          title: 'macOS',
+          text: 'ゲーム全体をひとつのアプリに収めています（約900 MB）。Appleシリコン搭載のMac（M1以降）、macOS 13以降が必要で、Intel搭載のMacでは動きません。インターネットに接続しなくても遊べ、セーブデータはお使いのMacに保存され、新しいバージョンが出るとお知らせします。',
+          note: 'アプリはAppleの証明書で署名されていないため、初回はmacOSが開きません。一度開こうとして警告を閉じてから、「システム設定」>「プライバシーとセキュリティ」の「セキュリティ」で「このまま開く」を選んでください。必要なのは最初の1回だけです。',
         },
         android: {
           title: 'Android',

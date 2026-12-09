@@ -1,4 +1,4 @@
-# How the Windows app is packed (npm run build:win). The game's files are the static copy in ../dist, which
+# How the Windows app (npm run build:win) and the Mac app (npm run build:mac) are packed. The game's files are the static copy in ../dist, which
 # `npm run build:pages` in the folder above writes; they go beside the app's own files, as they are.
 appId: date.ayanami.gos
 productName: Girlfriend of Steel Special Edition
@@ -32,6 +32,22 @@ win:
   target:
     - target: nsis
       arch: x64
+
+# The Mac app, for Apple silicon. It is signed with no certificate ("-": a signature that names nobody,
+# which an Apple silicon Mac needs before it runs anything at all), so macOS asks the player to allow it
+# the first time, and the app cannot replace itself with a newer version (updater.mjs).
+mac:
+  target:
+    - target: dmg
+      arch: arm64
+  category: public.app-category.games
+  icon: build/icon-mac.png
+  identity: "-"
+  hardenedRuntime: false
+
+dmg:
+  # the same name in every release, as the Windows installer's is
+  artifactName: GirlfriendOfSteel.${ext}
 
 # One installer, for the person who runs it: no administrator is asked for, to install or to update
 nsis:

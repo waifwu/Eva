@@ -6,7 +6,7 @@ A zero-dependency browser port of **Neon Genesis Evangelion: Girlfriend of Steel
 
 **Play it at [ayanami.date](https://ayanami.date).** There is nothing to download or install, and no copy of the game is needed: the site serves the port together with the game's pictures, sound and scripts. It plays in a desktop browser and on phones and tablets, where every control has a gesture ([Controls](#controls)).
 
-The page opens on three tabs: `About` (what the port is, what it adds and how it is built), `Download` (the port as an app for [Windows](https://github.com/waifwu/Eva/releases/latest/download/GirlfriendOfSteel-Setup.exe) and for [Android](https://github.com/waifwu/Eva/releases/latest/download/GirlfriendOfSteel.apk), each the whole game in one file that plays without a connection; the apps themselves have no such tab) and `Play`, where you pick the language and press `Start`. The page, and the apps with it, opens in Russian or Japanese on a device set to that language and in English on any other; a language picked on the page is kept from then on. `#about`, `#download` and `#play` at the end of the address open a tab directly. Saves and settings are kept in the browser; the Pause Panel exports saves to a file and imports them again, to move them to another browser.
+The page opens on three tabs: `About` (what the port is, what it adds and how it is built), `Download` (the port as an app for [Windows](https://github.com/waifwu/Eva/releases/latest/download/GirlfriendOfSteel-Setup.exe) for [macOS](https://github.com/waifwu/Eva/releases/latest/download/GirlfriendOfSteel.dmg) and for [Android](https://github.com/waifwu/Eva/releases/latest/download/GirlfriendOfSteel.apk), each the whole game in one file that plays without a connection; the apps themselves have no such tab) and `Play`, where you pick the language and press `Start`. The page, and the apps with it, opens in Russian or Japanese on a device set to that language and in English on any other; a language picked on the page is kept from then on. `#about`, `#download` and `#play` at the end of the address open a tab directly. Saves and settings are kept in the browser; the Pause Panel exports saves to a file and imports them again, to move them to another browser.
 
 ## Controls
 - **Click / `Space` / `Enter`**: Advance dialogue or skip wait
@@ -116,9 +116,9 @@ npx wrangler pages deploy dist --project-name asuka
 - **On a domain of your own**, set the zone's Browser Cache TTL (Caching → Configuration) to Respect Existing Headers. Otherwise Cloudflare's default of 4 hours overrides the `max-age=0` Pages sends with the page and its scripts, and a new build reaches players who have been before only hours later. (The pictures and sound keep a day, from `HEADERS` in [scripts/build-pages.mjs](scripts/build-pages.mjs).)
 - **A new build replaces the old one.** Pages keeps every deployment; a page left open on an older one may ask for a file the new one does not have.
 
-### Build the Windows App
+### Build the Windows and Mac Apps
 
-[desktop/](desktop) is the port as a Windows app: one window on the same page the site serves, with the game's files inside it, so it plays without a connection. It is the static copy above in an [Electron](https://www.electronjs.org) window and changes nothing of the page: [desktop/main.mjs](desktop/main.mjs) answers the page's requests from the disk at an address of the app's own (`gos://app/`), which keeps the saves and settings the page puts in its storage from one version to the next.
+[desktop/](desktop) is the port as a desktop app, for Windows and for the Mac: one window on the same page the site serves, with the game's files inside it, so it plays without a connection. It is the static copy above in an [Electron](https://www.electronjs.org) window and changes nothing of the page: [desktop/main.mjs](desktop/main.mjs) answers the page's requests from the disk at an address of the app's own (`gos://app/`), which keeps the saves and settings the page puts in its storage from one version to the next.
 
 The app has dependencies, as the port itself has not (Electron, electron-builder and electron-updater, from npm), and they stay in its folder. With the static copy made (`npm run build:pages`):
 
@@ -128,18 +128,23 @@ npm install
 npm start
 ```
 
-runs it from the folder (so far only tried on a Mac). `npm run build:win` packs the Windows installer into `desktop/release/`, some 890 MB; it has been built on a Mac, which needs nothing more for it. It cuts the app's icon from the game's own picture of Rei first, as the page cuts its tab icon. The installer is for the person who runs it and asks for no administrator; it is not signed, so Windows shows its "unknown publisher" notice the first time.
+runs it from the folder. `npm run build:win` packs the Windows installer into `desktop/release/`, some 890 MB; it has been built on a Mac, which needs nothing more for it. It cuts the app's icon from the game's own picture of Rei first, as the page cuts its tab icon. The installer is for the person who runs it and asks for no administrator; it is not signed, so Windows shows its "unknown publisher" notice the first time. The Windows app has not been tried on Windows.
+
+`npm run build:mac` packs the Mac app as a disk image, `desktop/release/GirlfriendOfSteel.dmg`, some 900 MB. It needs a Mac to build, and it is for Macs with Apple silicon on macOS 13 or later; there is no build for Intel Macs. It is signed with no certificate (a signature that names nobody, which an Apple silicon Mac needs before it runs anything), so macOS does not open a downloaded copy the first time ("Apple could not verify…", with `Done`): after that the player allows it once under `System Settings > Privacy & Security > Open Anyway`. The menu and the keys are the Mac's (`Ctrl+Cmd+F` for the whole screen, `Cmd+Q`). It has been built and run on one Mac (macOS 27); the notice has been seen there, `Open Anyway` has not been clicked through.
 
 **Updates.** The app looks for a newer version of itself in this repository's [releases](https://github.com/waifwu/Eva/releases) a few seconds after it starts and every six hours, downloads it while the game goes on, and installs it when the app is closed; only the parts of the installer that changed are downloaded, for which Windows keeps a copy of the installer beside the app (some 2 GB on the disk in all). `Help > Check for Updates` asks at once and can install with a restart there and then. Saves are not touched. What the updater did is in `updater.log` in `%APPDATA%\Girlfriend of Steel Special Edition`. ([desktop/updater.mjs](desktop/updater.mjs))
+
+The Mac app does not replace itself: macOS lets an app do that only when it is signed with an Apple developer's certificate. It asks GitHub at the same times which release is the newest, and if that is newer says so in a notice; `Help > Download Version …` then downloads the new disk image in the browser, and the player drags the app from it to Applications, over the old one. Saves are not touched. Its `updater.log` is in `~/Library/Application Support/Girlfriend of Steel Special Edition`.
 
 To put out a version: raise `version` in [desktop/package.json](desktop/package.json), pack it, and make a release tagged `v` and that version with the three files the updater reads (the [GitHub CLI](https://cli.github.com) here). The installer has the same name in every release:
 
 ```bash
 npm run build:win
-gh release create v1.0.2 release/latest.yml release/GirlfriendOfSteel-Setup.exe release/GirlfriendOfSteel-Setup.exe.blockmap ../android/app/build/outputs/apk/release/GirlfriendOfSteel.apk --title 1.0.2 --notes "What changed" --latest
+npm run build:mac
+gh release create v1.0.2 release/latest.yml release/GirlfriendOfSteel-Setup.exe release/GirlfriendOfSteel-Setup.exe.blockmap release/GirlfriendOfSteel.dmg ../android/app/build/outputs/apk/release/GirlfriendOfSteel.apk --title 1.0.2 --notes "What changed" --latest
 ```
 
-The last of the four files is the Android app (below), which is released with it under the same version: the site's Download buttons are links to the newest release's `GirlfriendOfSteel-Setup.exe` and `GirlfriendOfSteel.apk`, so every release holds both, under those names.
+The last two files are the Mac app and the Android app (below), which are released with it under the same version: the site's Download buttons, and the Mac and Android apps' own notices of a newer version, are links to the newest release's `GirlfriendOfSteel-Setup.exe`, `GirlfriendOfSteel.dmg` and `GirlfriendOfSteel.apk`, so every release holds all three, under those names. What packing the Mac app writes beside the disk image (`latest-mac.yml`, `GirlfriendOfSteel.dmg.blockmap`) is not uploaded: nothing reads it.
 
 The release must be published, not a draft or a pre-release, and be the one GitHub shows as the latest; the repository must be public, as an installed app asks GitHub without signing in. Keep the older releases up: an app that updates fetches the list of its own version's parts (`GirlfriendOfSteel-Setup.exe.blockmap`) from the release it came from. A version that changes one script is a download of about 1 MB of the 890.
 

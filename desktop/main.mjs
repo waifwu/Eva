@@ -1,5 +1,5 @@
 /**
- * The port as a Windows app: a window on the same page the site serves, with the game's files inside the
+ * The port as a desktop app, for Windows and for the Mac: a window on the same page the site serves, with the game's files inside the
  * app, so it plays without a connection. The page is the static copy (`npm run build:pages` in the folder
  * above): nothing of it is changed here, the app only answers its requests from the disk.
  *
@@ -19,6 +19,7 @@ const ORIGIN = `${SCHEME}://app`;
 const APP_ID = 'date.ayanami.gos';
 const SITE_URL = 'https://ayanami.date';
 const REPO_URL = 'https://github.com/waifwu/Eva';
+const MAC = process.platform === 'darwin';
 // The static copy: beside the app's own files once installed, the folder build:pages writes before that.
 const SITE = app.isPackaged
   ? path.join(process.resourcesPath, 'site')
@@ -134,17 +135,23 @@ let updater = null;
 
 function buildMenu() {
   const full = () => { if (win) win.setFullScreen(!win.isFullScreen()); };
+  // On a Mac the first menu is the app's own (About, Hide, Quit), which every Mac app has, and the keys
+  // are the Mac's.
   const template = [
+    ...(MAC ? [{ role: 'appMenu' }] : []),
     {
-      label: '&Game',
-      submenu: [
-        { label: 'Full Screen', accelerator: 'F11', click: full },
-        { type: 'separator' },
-        { label: 'Exit', accelerator: 'Alt+F4', click: () => app.quit() },
-      ],
+      label: MAC ? 'Game' : '&Game',
+      submenu: MAC
+        ? [{ label: 'Full Screen', accelerator: 'Ctrl+Cmd+F', click: full }]
+        : [
+          { label: 'Full Screen', accelerator: 'F11', click: full },
+          { type: 'separator' },
+          { label: 'Exit', accelerator: 'Alt+F4', click: () => app.quit() },
+        ],
     },
+    ...(MAC ? [{ role: 'windowMenu' }] : []),
     {
-      label: '&Help',
+      ...(MAC ? { role: 'help' } : { label: '&Help' }),
       submenu: [
         updater.menuItem(),
         { label: `Version ${app.getVersion()}`, enabled: false },
@@ -155,7 +162,7 @@ function buildMenu() {
     },
   ];
   if (!app.isPackaged) {
-    template.push({ label: '&Develop', submenu: [{ role: 'reload' }, { role: 'forceReload' }, { role: 'toggleDevTools' }] });
+    template.push({ label: MAC ? 'Develop' : '&Develop', submenu: [{ role: 'reload' }, { role: 'forceReload' }, { role: 'toggleDevTools' }] });
   }
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
@@ -227,7 +234,7 @@ if (!app.requestSingleInstanceLock()) {
     session.defaultSession.setPermissionRequestHandler((wc, permission, done) => done(allowed.has(permission)));
     session.defaultSession.setPermissionCheckHandler((wc, permission) => allowed.has(permission));
 
-    updater = new Updater({ window: () => win, rebuildMenu: buildMenu });
+    updater = new Updater({ window: () => win, rebuildMenu: buildMenu, releases: `${REPO_URL}/releases`, open: openOutside });
     buildMenu();
     createWindow();
     updater.start();

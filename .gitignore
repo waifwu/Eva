@@ -6,7 +6,7 @@ game-data/
 dist/
 # Wrangler's local cache, with the Cloudflare account it signed in to
 .wrangler/
-# the Windows app (desktop/): what it is packed into, and its icon, which is cut from the game's own picture
+# the Windows and Mac apps (desktop/): what they are packed into, and their icons, which are cut from the game's own picture
 desktop/release/
 desktop/build/
 desktop/dev-app-update.yml

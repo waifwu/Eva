@@ -9,8 +9,13 @@
  *
  * Where the releases are is not written here: electron-builder puts it beside the app as it packs it
  * (app-update.yml, from `publish` in electron-builder.yml).
+ *
+ * On a Mac the app does not replace itself. macOS lets an app do that only if it is signed with an Apple
+ * developer's certificate, which this one is not. So there it only asks which release is the newest and,
+ * if that is newer, says so: the Help menu's item then downloads the new disk image in the browser, and
+ * the player puts it in place of the old app (checkMac).
  */
-import { app, dialog, Notification } from 'electron';
+import { app, dialog, net, Notification } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import electronUpdater from 'electron-updater';
@@ -20,6 +25,20 @@ const { autoUpdater } = electronUpdater;
 const FIRST_CHECK_MS = 5000;
 const CHECK_EVERY_MS = 6 * 60 * 60 * 1000;
 const LOG_MAX_BYTES = 256 * 1024;
+const MAC = process.platform === 'darwin';
+/** The Mac app's file, under the same name in every release (electron-builder.yml, dmg). */
+const MAC_FILE = 'GirlfriendOfSteel.dmg';
+
+/** True where version `a` (1.2.3) is later than `b`. */
+export function newer(a, b) {
+  const x = String(a).split('.').map(Number);
+  const y = String(b).split('.').map(Number);
+  if ([...x, ...y].some((n) => !Number.isInteger(n))) return false; // not a version this can read
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
+  }
+  return false;
+}
 
 /** What the updater did, in a file beside the saves: the first thing to read when an update will not come. */
 function fileLog() {
@@ -35,11 +54,18 @@ function fileLog() {
 }
 
 export class Updater {
-  /** `window()` gives the game's window or null; `rebuildMenu()` draws the menu again with menuItem(). */
-  constructor({ window, rebuildMenu }) {
+  /**
+   * `window()` gives the game's window or null; `rebuildMenu()` draws the menu again with menuItem().
+   * `releases` is the address of the project's releases and `open(address)` opens one in the browser: the
+   * Mac's way (checkMac).
+   */
+  constructor({ window, rebuildMenu, releases, open }) {
     this.window = window;
     this.rebuildMenu = rebuildMenu;
-    // 'idle' | 'checking' | 'downloading' | 'ready'
+    this.releases = releases;
+    this.open = open;
+    this.told = null;           // the version a notice was shown for (Mac), so it is shown once
+    // 'idle' | 'checking' | 'downloading' | 'ready', and on a Mac 'available': there to be downloaded
     this.state = 'idle';
     this.version = null;        // the newer version, once one is found
     this.percent = 0;
@@ -52,6 +78,12 @@ export class Updater {
 
   start() {
     if (!this.enabled) return;
+    if (MAC) {
+      this.log = fileLog();
+      setTimeout(() => this.check(false), FIRST_CHECK_MS);
+      setInterval(() => this.check(false), CHECK_EVERY_MS).unref?.();
+      return;
+    }
     autoUpdater.logger = fileLog();
     autoUpdater.autoDownload = true;
     autoUpdater.autoInstallOnAppQuit = true;
@@ -78,6 +110,7 @@ export class Updater {
       return { label: `Downloading Version ${this.version} (${Math.round(this.percent)}%)`, enabled: false };
     }
     if (this.state === 'ready') return { label: `Restart to Install Version ${this.version}`, click: () => this.install() };
+    if (this.state === 'available') return { label: `Download Version ${this.version}…`, click: () => this.download() };
     return { label: 'Check for Updates…', click: () => this.check(true) };
   }
 
@@ -86,12 +119,62 @@ export class Updater {
       if (asked) this.say('info', 'Updates come to the installed app.', 'This copy runs from its folder, so it has no releases to ask for.');
       return;
     }
+    if (MAC) {
+      this.checkMac(asked);
+      return;
+    }
     if (this.state !== 'idle') return;      // already asking, downloading or waiting for the restart
     this.asked = asked;
     // What goes wrong on the way is told by the 'error' event; the promises only must not be left unanswered
     autoUpdater.checkForUpdates()
       .then((found) => { if (found && found.downloadPromise) found.downloadPromise.catch(() => {}); })
       .catch(() => {});
+  }
+
+  /**
+   * The Mac's check: the newest release's tag is its version. GitHub answers the address of the newest
+   * release with that release, as JSON when asked for it. (In an app run from its folder, the feed named
+   * to try the updater on answers the same way.)
+   */
+  async checkMac(asked) {
+    if (this.state === 'checking') return;
+    const was = this.state;
+    this.set('checking');
+    try {
+      const res = await net.fetch(this.devFeed || `${this.releases}/latest`, {
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(15000),
+      });
+      if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
+      const tag = String((await res.json()).tag_name || '');
+      const version = tag.replace(/^v/, '');
+      this.log.info(`newest release ${tag}, this app ${app.getVersion()}`);
+      if (!newer(version, app.getVersion())) {
+        this.set('idle');
+        if (asked) this.say('info', 'You have the newest version.', `Version ${app.getVersion()}.`);
+        return;
+      }
+      this.version = version;
+      this.set('available');
+      if (asked) {
+        const choice = await this.ask(`Version ${version} is available.`, 'Download it, open the disk image and drag the app to Applications, over this one. Saves and settings are kept.', ['Download', 'Later']);
+        if (choice === 0) this.download();
+      } else if (this.told !== version && Notification.isSupported()) {
+        this.told = version;
+        const note = new Notification({ title: `Version ${version} is out`, body: `Help > Download Version ${version} gets it.`, silent: true });
+        note.on('click', () => this.download());
+        note.show();
+      }
+    } catch (err) {
+      this.log.error(err);
+      this.set(was === 'available' ? 'available' : 'idle'); // what was found before still stands
+      if (asked) this.say('warning', 'Could not check for updates.', String((err && err.message) || err).split('\n')[0].slice(0, 300));
+    }
+  }
+
+  /** The Mac's download: the newest release's disk image, in the browser. */
+  download() {
+    this.open(`${this.releases}/latest/download/${MAC_FILE}`);
   }
 
   install() {
