@@ -24,9 +24,6 @@
             <video id="opening-video" playsinline preload="metadata"></video>
           </section>
 
-          <!-- A browser lets a page make sound only after a click: that click launches the game -->
-          <button type="button" id="launch-overlay" class="launch-overlay" hidden data-i18n="launch">Click to start</button>
-
           <!-- A short notice from the port (language switched with L, the game closed) -->
           <div id="stage-toast" class="stage-toast" role="status" aria-live="polite" hidden></div>
         </div>
@@ -34,6 +31,10 @@
       </div>
     </main>
   </div>
+
+  <!-- The page the port opens on (About, Download, Play): a browser lets a page make sound only after a
+       click, and Start on its Play tab is that click. Filled in by js/front.js. -->
+  <div id="front" class="front" hidden></div>
 
   <!-- the file picker behind "Import Save File" of the pause panel -->
   <input type="file" id="input-import-saves" accept="application/json" hidden>

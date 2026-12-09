@@ -16,6 +16,7 @@ import { ALBUM_NAMES, SAVE_PLACES, SAVE_PLACES_EN } from './panel-data.js';
 import { albumIndex } from './panel-album.js';
 import { buildChoices, routeOf, planOf } from './flow.js';
 import { wayOn } from './hint.js';
+import { FrontPage } from './front.js';
 
 const STORAGE_SETTINGS = 'gos_se_web_settings_v1';
 const STORAGE_SAVES = 'gos_se_web_saves_v1';   // { [slot 1..99]: { savedAt, vmState } }, the save screen's files
@@ -49,6 +50,7 @@ const state = {
   pendingChoiceOpts: null,
   script: '',            // the script that is running
   flow: { blocks: null, picked: {}, snaps: {} }, // the story's choices (read from the scripts) and the record
+  frontTab: '',          // the start page's tab to open on: Play once the game has been started from it
   started: false,
   ended: false,
 };
@@ -60,7 +62,8 @@ const stageFrame = $('stage-container');
 const frame = document.querySelector('.viewport-frame');
 const movieOverlay = $('movie-overlay');
 const openingVideo = $('opening-video');
-const launchOverlay = $('launch-overlay');
+const frontRoot = $('front');
+let front = null;            // the page the port opens on (front.js)
 const stageToast = $('stage-toast');
 
 const audio = new AudioEngine();
@@ -90,6 +93,7 @@ function loadSettings() {
     if (['sync', 'click'].includes(s.timingMode)) state.timingMode = s.timingMode;
     if (typeof s.showJpSub === 'boolean') state.showJpSub = s.showJpSub;
     if (typeof s.wide === 'boolean') state.wide = s.wide;
+    if (typeof s.frontTab === 'string') state.frontTab = s.frontTab;
     if (s.volumes) state.volumes = { ...state.volumes, ...s.volumes };
     if (s.quality) {
       for (const k of Object.keys(state.quality)) {
@@ -108,6 +112,7 @@ function saveSettings() {
     wide: state.wide,
     volumes: state.volumes,
     quality: state.quality,
+    frontTab: state.frontTab,
   }));
 }
 
@@ -343,7 +348,7 @@ const EXTRA_UI_LABELS = {
     hintChoiceAhead: 'The story goes on by itself to a choice window, where any answer goes on.',
     hintNone: 'No way on was found from here.',
     verbLook: 'LOOK', verbTalk: 'TALK', verbThink: 'THINK', verbMove: 'MOVE', verbSelect: 'PICK',
-    launch: 'Click to start', ended: 'The game has been closed. Reload the page to start it again.',
+    ended: 'The game has been closed. Reload the page to start it again.',
   },
   ru: {
     returnTitle: 'В главное меню', exitGame: 'Выйти из игры', resume: 'Продолжить игру', pause: 'Пауза',
@@ -358,7 +363,7 @@ const EXTRA_UI_LABELS = {
     hintChoiceAhead: 'Сюжет сам дойдёт до выбора, а там любой ответ ведёт дальше.',
     hintNone: 'Отсюда пути дальше не найдено.',
     verbLook: 'СМОТРЕТЬ (look)', verbTalk: 'ГОВОРИТЬ (talk)', verbThink: 'ДУМАТЬ (think)', verbMove: 'ИДТИ (move)', verbSelect: 'ВЫБРАТЬ',
-    launch: 'Нажмите, чтобы начать', ended: 'Игра закрыта. Обновите страницу, чтобы запустить её снова.',
+    ended: 'Игра закрыта. Обновите страницу, чтобы запустить её снова.',
   },
   ja: {
     returnTitle: 'タイトルへ戻る', exitGame: 'ゲーム終了', resume: 'ゲーム再開', pause: 'ポーズ',
@@ -373,7 +378,7 @@ const EXTRA_UI_LABELS = {
     hintChoiceAhead: 'この先の選択肢まで物語はそのまま進みます。どの答えでも先へ進めます。',
     hintNone: 'ここから先へ進む道が見つかりませんでした。',
     verbLook: '見る', verbTalk: '話す', verbThink: '考える', verbMove: '移動', verbSelect: '選択',
-    launch: 'クリックで開始', ended: 'ゲームを終了しました。再開するにはページを再読み込みしてください。',
+    ended: 'ゲームを終了しました。再開するにはページを再読み込みしてください。',
   },
 };
 const LANG_ORDER = ['en', 'ru', 'ja'];
@@ -1093,6 +1098,7 @@ function applyLanguage(newLang) {
   stage.pause.refresh();
   renderCurrentDialogue();
   if (state.pendingChoices && stage.menuActive) stage.setMenuLabels(choiceLabels(state.pendingChoices));
+  if (front) front.setLanguage(newLang);
 }
 
 // ---- Event Bindings ----
@@ -1100,7 +1106,7 @@ function bindEvents() {
   // The game window. Left and right mouse buttons both end the hold after a line; while a menu or a panel
   // of the game is waiting, the click is its own.
   // They are heard on the whole frame, since the enlarged picture of the wide layout is wider than the
-  // window's canvas; what is aimed at the movie or at the launch button is theirs. In the original's
+  // window's canvas; what is aimed at the movie is its own. In the original's
   // layout the black around the game's window is not part of it.
   const onStage = (e) => (e.target === stageFrame ? state.wide : e.target instanceof HTMLCanvasElement);
   stageFrame.addEventListener('mousedown', (e) => {
@@ -1185,41 +1191,53 @@ async function init() {
   stage.albumSeen = (name) => state.seen.has(albumIndex(name));
   stage.albumSeenIndex = (index) => state.seen.has(index);
 
-  const [infoRes, trRes] = await Promise.all([fetch('/api/info'), fetch('/api/translations')]);
-  state.info = await infoRes.json();
-  state.translations = await trRes.json();
-  loadReached();
-  noteReachedFromSaves();
-  loadFlow();
+  const ready = (async () => {
+    const [infoRes, trRes] = await Promise.all([fetch('/api/info'), fetch('/api/translations')]);
+    if (!infoRes.ok || !trRes.ok) throw new Error(`the server answered ${infoRes.ok ? trRes.status : infoRes.status}`);
+    state.info = await infoRes.json();
+    state.translations = await trRes.json();
+    loadReached();
+    noteReachedFromSaves();
+    loadFlow();
 
-  bindEvents();
-  applyLanguage(state.lang);
-  loadChoices();
+    bindEvents();
+    applyLanguage(state.lang);
+    loadChoices();
+  })();
 
   // The original starts with sound the moment it is launched. A browser lets a page make sound only after
-  // the visitor has clicked or pressed a key in it, so that click is what launches the game here.
-  const launch = () => {
-    launchOverlay.removeEventListener('mousedown', launch);
-    window.removeEventListener('keydown', launchKey);
-    launchOverlay.hidden = true;
-    bootGame().catch((err) => {
-      console.error('[gos-se-web] Start failed:', err);
-      showToast(`Startup error: ${err.message}`, 0);
-    });
-  };
-  const launchKey = (e) => {
-    if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); launch(); }
-  };
-  if (navigator.userActivation && navigator.userActivation.hasBeenActive) {
-    launch();
-  } else {
-    launchOverlay.hidden = false;
-    launchOverlay.addEventListener('mousedown', launch);
-    window.addEventListener('keydown', launchKey);
-  }
+  // the visitor has clicked or pressed a key in it, so the page opens on the start page (front.js), there
+  // while the game's lists come in, and its Start is the click that launches the game.
+  front = new FrontPage(frontRoot, {
+    lang: state.lang,
+    tab: state.frontTab,
+    onLanguage: (lang) => {
+      if (state.translations) {
+        applyLanguage(lang);
+      } else {
+        // the game's lists are still coming in: they take the language up when they are in
+        state.lang = lang;
+        saveSettings();
+        front.setLanguage(lang);
+      }
+    },
+    onStart: async () => {
+      await ready;
+      state.frontTab = 'play';
+      saveSettings();
+      front.hide();
+      bootGame().catch((err) => {
+        console.error('[gos-se-web] Start failed:', err);
+        showToast(`Startup error: ${err.message}`, 0);
+      });
+    },
+  });
+  front.show();
+  await ready;
 }
 
 init().catch((err) => {
   console.error('[gos-se-web] Init failed:', err);
-  showToast(`Startup error: ${err.message}`, 0);
+  if (front) front.fail(err);
+  else showToast(`Startup error: ${err.message}`, 0);
 });

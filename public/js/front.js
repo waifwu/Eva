@@ -1,0 +1,630 @@
+/**
+ * The page the port opens on. A browser lets a page make sound only after a click, so the game cannot start
+ * the moment the page opens as the original does on launch; this page is where that click is made. It has
+ * three tabs: what the port is (About), downloads (none yet) and Play, where the language is chosen and the
+ * game is started.
+ *
+ * It is dressed as the game's title screen and panels. The ground, the lettering and the copyright line are
+ * the title's own pictures (BG02, BG02tl01, BG02tl02, BG02COPY), read from the player's copy of the game like
+ * every other picture. The tabs and Start are the title menu's boxes (select2) with the port's orange light
+ * in their glass, and the chosen one flashes as the title's does before it goes on. The pages are the Pause
+ * Panel's screen: the honeycomb, brackets in the corners, the head with its warning stripes, serif capitals
+ * and the orange line work.
+ *
+ * Unlike the panels it is page content rather than a picture on the canvas: its text wraps in every
+ * language, the page scrolls, the link can be followed and the tabs work from the keyboard.
+ */
+import { panelWords, menuLabel } from './ui-words.js';
+
+const TABS = ['about', 'download', 'play'];
+const LANGS = ['en', 'ru', 'ja'];
+const LANG_NAMES = { en: 'English', ru: 'Русский', ja: '日本語' };
+const REPO = 'https://github.com/waifwu/Eva';
+const REPO_TEXT = 'github.com/waifwu/Eva';
+// Pictures of the port's three main extras, taken from the port early in the story (Chapters 1 and 2).
+const SHOTS = [
+  { src: '/img/about-flowchart.webp', width: 768, height: 500 },
+  { src: '/img/about-hint.webp', width: 768, height: 500 },
+  { src: '/img/about-wide.webp', width: 768, height: 416 },
+];
+
+// The title menu's box: the top left 180 x 59 of select2, its glass made see-through as the game does it
+// (Select02's ALPHA_PATCH).
+const BOX = { w: 180, h: 59, glass: { x0: 14, y0: 12, x1: 255, y1: 46, alpha: 119 } };
+// The chosen box flashes bright, plain, bright, plain for 31 frames before the game goes on (Select02).
+const FLASH_MS = Math.round((31 * 1000) / 60);
+// The screen's honeycomb as the Pause Panel draws it: hexagons of 22 px, lines of faint orange. The tile is
+// two columns wide and ten rows high, so it repeats with no visible seam.
+const HEX = { r: 22, line: 'rgba(243, 152, 0, 0.07)', cols: 2, rows: 10 };
+
+const WORDS = {
+  en: {
+    title: { main: 'Neon Genesis Evangelion: Girlfriend of Steel', se: 'Special Edition', text: 'Neon Genesis Evangelion: Girlfriend of Steel Special Edition' },
+    tabsLabel: 'Pages',
+    tabs: { about: 'About', download: 'Download', play: 'Play' },
+    heads: { about: 'About', download: 'Download', play: 'Play' },
+    status: 'WEB PORT',
+    foot: {
+      about: 'Esc in a scene opens the Pause Panel',
+      download: '',
+      play: 'Choose a language and click Start',
+    },
+    about: {
+      lead: [
+        'A port of Neon Genesis Evangelion: Girlfriend of Steel Special Edition, the 2006 Windows release, that plays in a web browser.',
+        'It runs the game\'s own 62 scripts on the game\'s own files: the pictures, voices, music, menus and timing are the original\'s, in English, Russian or Japanese. It needs a copy of the 2006 Special Edition, which it reads from a folder on your computer.',
+      ],
+      addsTitle: 'What the port adds',
+      addsLead: 'The extras are on the Pause Panel, which Esc opens in a scene. It is made from the save panel\'s own artwork, so it looks like a panel of the game.',
+      main: [
+        {
+          where: 'Pause Panel ▸ Flowchart',
+          title: 'Flowchart',
+          text: 'The story\'s five choices on one chart, from the prologue to the endings. The answer picked in this game is lit, and a click on a choice goes back to it with its window open.',
+          shot: 'The Flowchart early in the story: the first chapters, then a choice not yet read',
+        },
+        {
+          where: 'Pause Panel ▸ Hint',
+          title: 'Hint',
+          text: 'In the exploration parts, the fewest look, talk, think and move picks that take the story on from where you are. It plays ahead on a copy of your game, so what you have already seen counts.',
+          shot: 'The Hint page at the school\'s shoe lockers: move to the corridor, then to the classroom, and the story goes on',
+        },
+        {
+          where: 'Settings ▸ Layout',
+          title: 'Wide layout',
+          text: 'Story scenes fill the browser window, with the lines and faces on the picture instead of in a black band under it. The original\'s layout is one switch away.',
+          shot: 'A school scene in the wide layout, the face and the line on the picture',
+        },
+      ],
+      more: [
+        { title: 'Skip', text: 'Hold Ctrl to skip. The voice keeps in step, so the scene goes on from where you let go.' },
+        { title: 'Quick save and load', text: 'On the Pause Panel\'s lamp keys. A quick load plays the scene on from where it was saved.' },
+        { title: 'Log and chapter jump', text: 'Read back past lines, or jump to any chapter or ending you have reached.' },
+        { title: 'Three languages', text: 'English and Japanese from the 2006 edition, Russian from the 1997 Russian patch. The L key switches at once, menus and panels included.' },
+        { title: 'Pacing', text: 'Voice Sync as in the original, or Click, where a click skips the rest of a line\'s voice.' },
+        { title: 'Save files', text: 'Export your saves to a file and import them again.' },
+        { title: 'Clean sound', text: 'Played through Web Audio: no pop when a sound stops, and no gap when ambience loops.' },
+        { title: 'Album', text: 'The mouse wheel zooms about the pointer, and a locked thumbnail no longer stops the others from answering.' },
+      ],
+      builtTitle: 'How it is built',
+      built: [
+        'The server is a small Node.js program with no npm packages. It opens the game\'s archives and decodes what the page asks for as it is asked: BP3 pictures, ZDF animations, the script and subtitle text, and WAV sound streamed in parts.',
+        'In the browser, a script engine plays the game\'s scripts with their variables, branches, exploration menus and choice windows. A canvas stage draws the scenes and the original\'s title, settings, album and save panels, and the Web Audio API plays the sound at the original\'s levels and fades.',
+        'To run it yourself you need Node.js 20 or later and the game\'s folder; then npm start.',
+      ],
+      source: 'Source code',
+    },
+    download: { empty: 'Nothing to download yet.' },
+    play: {
+      language: 'Language',
+      langs: {
+        en: 'Subtitles from the 2006 Special Edition',
+        ru: 'Subtitles from the 1997 Russian patch; scenes new in 2006 stay in English',
+        ja: 'The original Japanese script',
+      },
+      controls: 'Controls',
+      keys: [
+        ['Click, Space, Enter', 'Next line'],
+        ['Ctrl (hold)', 'Skip'],
+        ['Esc', 'Pause Panel'],
+        ['Right click', 'Back'],
+        ['L', 'Change language'],
+        ['Alt + Enter', 'Full screen'],
+      ],
+      failed: 'The game could not be loaded:',
+    },
+  },
+  ru: {
+    title: { main: 'Евангелион Нового Поколения: Стальная подружка', se: 'Особое издание', text: 'Евангелион Нового Поколения: Стальная подружка. Особое издание' },
+    tabsLabel: 'Разделы',
+    tabs: { about: 'Об игре', download: 'Скачать', play: 'Играть' },
+    heads: { about: 'Об игре', download: 'Скачать', play: 'Играть' },
+    status: 'ВЕБ-ВЕРСИЯ',
+    foot: {
+      about: 'Esc во время сцены открывает панель паузы',
+      download: '',
+      play: 'Выберите язык и нажмите «Начать»',
+    },
+    about: {
+      lead: [
+        'Порт Neon Genesis Evangelion: Girlfriend of Steel Special Edition, издания для Windows 2006 года, который работает в браузере.',
+        'Он исполняет 62 сценария самой игры на её собственных файлах: картинки, голоса, музыка, меню и тайминги остаются как в оригинале, на английском, русском или японском. Нужна копия Special Edition 2006 года: порт читает её из папки на вашем компьютере.',
+      ],
+      addsTitle: 'Что добавляет порт',
+      addsLead: 'Дополнения собраны на панели паузы, которую открывает Esc во время сцены. Она сделана из графики панели сохранений и выглядит как панель самой игры.',
+      main: [
+        {
+          where: 'Пауза ▸ Схема сюжета',
+          title: 'Схема сюжета',
+          text: 'Пять развилок сюжета на одной схеме, от пролога до концовок. Ответ, выбранный в этой игре, подсвечен, а щелчок по выбору возвращает к нему с открытым окном выбора.',
+          shot: 'Схема сюжета в начале игры: первые главы, затем ещё не прочитанный выбор',
+        },
+        {
+          where: 'Пауза ▸ Подсказка',
+          title: 'Подсказка',
+          text: 'В частях с исследованием: самый короткий путь из команд «смотреть», «говорить», «думать» и «идти», который продвигает сюжет с того места, где вы стоите. Подсказка проигрывает игру вперёд на копии, поэтому уже увиденное учитывается.',
+          shot: 'Подсказка у школьных шкафчиков для обуви: пойти в коридор, затем в класс, и сюжет продолжится',
+        },
+        {
+          where: 'Настройки ▸ Вид',
+          title: 'Широкий вид',
+          text: 'Сюжетные сцены занимают всё окно браузера, а реплики и лица стоят на картинке, а не в чёрной полосе под ней. Вид оригинала включается одним переключателем.',
+          shot: 'Школьная сцена в широком виде: лицо и реплика поверх картинки',
+        },
+      ],
+      more: [
+        { title: 'Пропуск', text: 'Удерживайте Ctrl. Голос идёт в такт, и сцена продолжается с того места, где вы отпустили клавишу.' },
+        { title: 'Быстрое сохранение и загрузка', text: 'На клавишах-лампах панели паузы. Быстрая загрузка продолжает сцену с места сохранения.' },
+        { title: 'Журнал и переход по главам', text: 'Перечитывайте прошедшие реплики или переходите к любой главе и концовке, до которой уже дошли.' },
+        { title: 'Три языка', text: 'Английский и японский из издания 2006 года, русский из русского перевода 1997 года. Клавиша L переключает язык сразу, вместе с меню и панелями.' },
+        { title: 'Темп', text: '«По озвучке», как в оригинале, или «По клику», когда щелчок обрывает голос реплики.' },
+        { title: 'Файлы сохранений', text: 'Сохранения можно выгрузить в файл и загрузить обратно.' },
+        { title: 'Чистый звук', text: 'Звук идёт через Web Audio: без щелчка при остановке и без паузы, когда фоновый звук повторяется.' },
+        { title: 'Альбом', text: 'Колёсико мыши увеличивает картинку вокруг указателя, а закрытая миниатюра больше не мешает остальным.' },
+      ],
+      builtTitle: 'Как это устроено',
+      built: [
+        'Сервер: небольшая программа на Node.js без пакетов npm. Он открывает архивы игры и распаковывает то, что просит страница, в момент запроса: картинки BP3, анимации ZDF, текст сценариев и субтитров и звук WAV, который передаётся частями.',
+        'В браузере движок сценариев исполняет сценарии игры с их переменными, ветвлениями, меню исследования и окнами выбора. Сцена на canvas рисует картинки, а также титульный экран, настройки, альбом и панель сохранений оригинала, а Web Audio воспроизводит звук с громкостью и затуханиями оригинала.',
+        'Чтобы запустить у себя, нужны Node.js 20 или новее и папка игры; затем npm start.',
+      ],
+      source: 'Исходный код',
+    },
+    download: { empty: 'Скачивать пока нечего.' },
+    play: {
+      language: 'Язык',
+      langs: {
+        en: 'Субтитры из Special Edition 2006 года',
+        ru: 'Субтитры из русского перевода 1997 года; сцены, добавленные в 2006 году, остаются на английском',
+        ja: 'Оригинальный японский текст',
+      },
+      controls: 'Управление',
+      keys: [
+        ['Щелчок, пробел, Enter', 'Следующая реплика'],
+        ['Ctrl (удерживать)', 'Пропуск'],
+        ['Esc', 'Панель паузы'],
+        ['Правый щелчок', 'Назад'],
+        ['L', 'Сменить язык'],
+        ['Alt + Enter', 'Полный экран'],
+      ],
+      failed: 'Не удалось загрузить игру:',
+    },
+  },
+  ja: {
+    title: { main: '新世紀エヴァンゲリオン 鋼鉄のガールフレンド', se: '特別編', text: '新世紀エヴァンゲリオン 鋼鉄のガールフレンド 特別編' },
+    tabsLabel: 'ページ',
+    tabs: { about: '概要', download: 'ダウンロード', play: 'プレイ' },
+    heads: { about: '概要', download: 'ダウンロード', play: 'プレイ' },
+    status: 'WEB PORT',
+    foot: {
+      about: 'シーン中に Esc でポーズパネル',
+      download: '',
+      play: '言語を選んで Start をクリック',
+    },
+    about: {
+      lead: [
+        '『新世紀エヴァンゲリオン 鋼鉄のガールフレンド 特別編』（2006年・Windows版）を、ウェブブラウザで遊べるようにした移植版です。',
+        'ゲーム本来の62本のスクリプトを、ゲーム自身のデータで動かします。画像・音声・音楽・メニュー・タイミングはオリジナルのままで、英語・ロシア語・日本語に対応しています。2006年版「特別編」のデータが必要で、お使いのコンピューターのフォルダから読み込みます。',
+      ],
+      addsTitle: '移植版で加わったもの',
+      addsLead: '追加機能はポーズパネルにまとめてあります（シーン中に Esc で開きます）。セーブパネルの画像から作られていて、ゲームのパネルと同じ見た目です。',
+      main: [
+        {
+          where: 'ポーズ ▸ フローチャート',
+          title: 'フローチャート',
+          text: 'プロローグからエンディングまで、物語の5つの選択肢を一枚の図に。このゲームで選んだ答えが光り、選択肢をクリックすると選択画面が開いた状態でそこへ戻れます。',
+          shot: '物語の序盤のフローチャート：最初の章と、まだ読んでいない選択肢',
+        },
+        {
+          where: 'ポーズ ▸ ヒント',
+          title: 'ヒント',
+          text: '探索パートで、今いる場所から物語を進める最短の「見る・話す・考える・移動」を示します。ゲームの写しで先まで試すので、すでに見たことも反映されます。',
+          shot: '学校の下駄箱でのヒント：廊下へ移動し、教室へ移動すると物語が進む',
+        },
+        {
+          where: '設定 ▸ レイアウト',
+          title: 'ワイドレイアウト',
+          text: 'ストーリーシーンの絵をブラウザの窓いっぱいに広げ、台詞と顔は下の黒い帯ではなく絵の上に表示します。オリジナルのレイアウトにもすぐ戻せます。',
+          shot: 'ワイドレイアウトの学校の場面：顔と台詞が絵の上に',
+        },
+      ],
+      more: [
+        { title: 'スキップ', text: 'Ctrl を押している間スキップ。音声も合わせて進むので、離した所からシーンが続きます。' },
+        { title: 'クイックセーブ・ロード', text: 'ポーズパネルのランプキーで。クイックロードはセーブした所からシーンを再開します。' },
+        { title: 'ログとチャプタージャンプ', text: '過去の台詞を読み返したり、到達したチャプターやエンディングへ移動できます。' },
+        { title: '3つの言語', text: '英語と日本語は2006年版から、ロシア語は1997年のロシア語パッチから。L キーでメニューやパネルも含めてすぐ切り替わります。' },
+        { title: 'テキスト送り', text: 'オリジナルどおりの「ボイス同期」と、クリックで台詞の音声を飛ばせる「クリック送り」。' },
+        { title: 'セーブファイル', text: 'セーブデータをファイルに書き出し、また読み込めます。' },
+        { title: 'クリアな音', text: 'Web Audio で鳴らすので、音を止めてもプツッと鳴らず、ループする環境音にも切れ目がありません。' },
+        { title: 'アルバム', text: 'マウスホイールでポインタの位置を中心に拡大でき、未開放のサムネイルが他のサムネイルを止めなくなりました。' },
+      ],
+      builtTitle: '仕組み',
+      built: [
+        'サーバーは npm パッケージを使わない小さな Node.js プログラムです。ゲームのアーカイブを開き、ページに求められたものをその場で展開します。BP3 画像、ZDF アニメーション、スクリプトと字幕のテキスト、そして分けて送る WAV 音声です。',
+        'ブラウザでは、スクリプトエンジンが変数・分岐・探索メニュー・選択肢を含むゲームのスクリプトを実行します。canvas のステージがシーンとオリジナルのタイトル・設定・アルバム・セーブパネルを描き、Web Audio API がオリジナルの音量とフェードで音を鳴らします。',
+        '自分で動かすには Node.js 20 以降とゲームのフォルダを用意し、npm start を実行します。',
+      ],
+      source: 'ソースコード',
+    },
+    download: { empty: 'ダウンロードできるものはまだありません。' },
+    play: {
+      language: '言語',
+      langs: {
+        en: '2006年版「特別編」の英語字幕',
+        ru: '1997年のロシア語パッチの字幕（2006年の新しいシーンは英語）',
+        ja: 'オリジナルの日本語テキスト',
+      },
+      controls: '操作',
+      keys: [
+        ['クリック・Space・Enter', '次の台詞'],
+        ['Ctrl（押し続ける）', 'スキップ'],
+        ['Esc', 'ポーズパネル'],
+        ['右クリック', '戻る'],
+        ['L', '言語の切り替え'],
+        ['Alt + Enter', 'フルスクリーン'],
+      ],
+      failed: 'ゲームを読み込めませんでした：',
+    },
+  },
+};
+
+/** An element with its attributes (`k` names the words it shows) and children. */
+function el(tag, attrs = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [name, v] of Object.entries(attrs)) {
+    if (v == null || v === false) continue;
+    if (name === 'class') e.className = v;
+    else if (name === 'k') e.dataset.k = v;
+    else e.setAttribute(name, v === true ? '' : v);
+  }
+  for (const kid of kids.flat()) if (kid != null) e.append(kid);
+  return e;
+}
+
+/** The words at `path` ("about.main.0.title") in `words`. */
+function wordsAt(words, path) {
+  return path.split('.').reduce((o, k) => (o == null ? o : o[k]), words);
+}
+
+function loadImage(src) {
+  const img = new Image();
+  img.src = src;
+  return img.decode().then(() => img);
+}
+
+/** The honeycomb tile, drawn as the Pause Panel draws its screen's. */
+function hexTile() {
+  const { r, line, cols, rows } = HEX;
+  const dx = r * 1.5;
+  const dy = r * Math.sqrt(3);
+  const c = document.createElement('canvas');
+  c.width = Math.round(dx * 2 * (cols / 2));
+  c.height = Math.round(dy * rows);
+  const g = c.getContext('2d');
+  g.strokeStyle = line;
+  g.lineWidth = 1;
+  for (let col = -1; col <= cols + 1; col++) {
+    for (let row = -1; row <= rows + 1; row++) {
+      const cx = col * dx;
+      const cy = row * dy + (col & 1 ? dy / 2 : 0);
+      g.beginPath();
+      for (let a = 0; a < 6; a++) {
+        const t = (Math.PI / 3) * a;
+        const x = cx + r * Math.cos(t);
+        const y = cy + r * Math.sin(t);
+        if (a) g.lineTo(x, y); else g.moveTo(x, y);
+      }
+      g.closePath();
+      g.stroke();
+    }
+  }
+  return c.toDataURL();
+}
+
+export class FrontPage {
+  /**
+   * `onLanguage(lang)` when a language is picked, `onStart()` when Start has flashed (a promise; if it
+   * fails, the page says so and Start can be pressed again), `onTab(tab)` when the tab changes.
+   */
+  constructor(root, { lang = 'en', tab = '', onLanguage, onStart, onTab } = {}) {
+    this.root = root;
+    this.lang = LANGS.includes(lang) ? lang : 'en';
+    this.onLanguage = onLanguage || (() => {});
+    this.onStart = onStart || (() => {});
+    this.onTab = onTab || (() => {});
+    this.tab = '';
+    this._starting = false;
+    this._build();
+    this.setLanguage(this.lang);
+    this.select(this._tabFromHash() || (TABS.includes(tab) ? tab : 'about'), { quiet: true });
+    this._onHash = () => { const t = this._tabFromHash(); if (t) this.select(t); };
+    window.addEventListener('hashchange', this._onHash);
+    this._art();
+  }
+
+  get visible() { return !this.root.hidden; }
+
+  show() {
+    this.root.hidden = false;
+    // The page scrolls in a box of its own, and Space or the arrow keys scroll a box only once something in it
+    // has focus: so it takes focus itself when nothing else has it, and the keys work before the first click.
+    this.root.tabIndex = -1;
+    if (!document.activeElement || document.activeElement === document.body) this.root.focus({ preventScroll: true });
+  }
+
+  hide() {
+    this.root.hidden = true;
+    window.removeEventListener('hashchange', this._onHash);
+  }
+
+  _tabFromHash() {
+    const h = location.hash.replace(/^#/, '');
+    return TABS.includes(h) ? h : '';
+  }
+
+  // ---------------------------------------------------------------- building
+
+  _build() {
+    const R = this.root;
+    R.className = 'front';
+    R.replaceChildren();
+
+    const logo = el('img', {
+      class: 'front-logo', src: '/api/img/BG02tl01', width: 889, height: 256, decoding: 'async',
+      alt: WORDS.en.title.main, 'data-alt': 'title.main',
+    });
+    const logoSe = el('img', {
+      class: 'front-logo-se', src: '/api/img/BG02tl02', width: 278, height: 95, decoding: 'async',
+      alt: WORDS.en.title.se, 'data-alt': 'title.se',
+    });
+    const title = el('h1', { class: 'front-title' },
+      logo, logoSe,
+      el('span', { class: 'front-title-text', k: 'title.text' }));
+    // with no copy of the game to read the lettering from, the title is set in type instead
+    const noLogo = () => title.classList.add('no-logo');
+    logo.addEventListener('error', noLogo);
+    logoSe.addEventListener('error', noLogo);
+
+    this.tabButtons = {};
+    const tablist = el('div', { class: 'front-tabs', role: 'tablist' });
+    this.tablist = tablist;
+    for (const t of TABS) {
+      const b = el('button', {
+        type: 'button', class: 'front-box front-tab', role: 'tab', id: `front-tab-${t}`,
+        'aria-controls': `front-${t}`, 'aria-selected': 'false', tabindex: '-1', 'data-tab': t,
+      }, el('span', { class: 'front-box-label', k: `tabs.${t}` }));
+      b.addEventListener('click', () => this.select(t));
+      this.tabButtons[t] = b;
+      tablist.append(b);
+    }
+    tablist.addEventListener('keydown', (e) => this._tabKey(e));
+
+    const head = el('header', { class: 'front-head' },
+      title,
+      tablist);
+
+    this.panes = {};
+    const screen = el('div', { class: 'front-screen' },
+      ['tl', 'tr', 'bl', 'br'].map((c) => el('i', { class: `front-corner ${c}`, 'aria-hidden': 'true' })));
+    for (const t of TABS) {
+      const pane = el('section', {
+        class: `front-pane front-pane-${t}`, id: `front-${t}`, role: 'tabpanel',
+        'aria-labelledby': `front-tab-${t}`, tabindex: '0', hidden: true,
+      },
+      this._paneHead(t),
+      t === 'about' ? this._about() : t === 'download' ? this._download() : this._play(),
+      el('footer', { class: 'front-pane-foot' },
+        el('p', { k: `foot.${t}` }),
+        el('a', { class: 'front-repo', href: REPO, target: '_blank', rel: 'noopener' }, REPO_TEXT)));
+      this.panes[t] = pane;
+      screen.append(pane);
+    }
+
+    const copy = el('footer', { class: 'front-copy' },
+      el('img', {
+        src: '/api/img/BG02COPY?arc=bg02', width: 401, height: 34, decoding: 'async', loading: 'lazy',
+        alt: '© 1997, 2006 GAINAX  © 2006 CYBERFRONT',
+      }));
+    copy.querySelector('img').addEventListener('error', (e) => e.target.replaceWith(e.target.alt));
+
+    R.append(el('div', { class: 'front-ground', 'aria-hidden': 'true' }), head, screen, copy);
+  }
+
+  /** A page's head as the Pause Panel's screen has it: warning stripes, its name, the port's word, a rule. */
+  _paneHead(t) {
+    return el('div', { class: 'front-pane-head' },
+      el('span', { class: 'front-stripes', 'aria-hidden': 'true' }),
+      el('h2', { class: 'front-pane-title', k: `heads.${t}` }),
+      el('div', { class: 'front-status', 'aria-hidden': 'true' },
+        el('span', { class: 'front-status-word', k: 'status' }),
+        el('span', { class: 'front-edition' })));
+  }
+
+  _sectTitle(k) { return el('h3', { class: 'front-sect-title', k }); }
+
+  _about() {
+    const W = WORDS.en.about;
+    return el('div', { class: 'front-about' },
+      el('div', { class: 'front-lead' }, W.lead.map((_, i) => el('p', { k: `about.lead.${i}` }))),
+      el('section', { class: 'front-sect' },
+        this._sectTitle('about.addsTitle'),
+        el('p', { class: 'front-note', k: 'about.addsLead' }),
+        el('ul', { class: 'front-main' }, W.main.map((_, i) => el('li', { class: 'front-node' },
+          this._shot(SHOTS[i], `about.main.${i}.shot`),
+          el('span', { class: 'front-tag', k: `about.main.${i}.where` }),
+          el('h4', { class: 'front-node-title', k: `about.main.${i}.title` }),
+          el('p', { k: `about.main.${i}.text` })))),
+        el('ul', { class: 'front-more' }, W.more.map((_, i) => el('li', {},
+          el('h4', { k: `about.more.${i}.title` }),
+          el('p', { k: `about.more.${i}.text` }))))),
+      el('section', { class: 'front-sect' },
+        this._sectTitle('about.builtTitle'),
+        W.built.map((_, i) => el('p', { class: i === W.built.length - 1 ? 'front-note' : 'front-body', k: `about.built.${i}` })),
+        el('a', { class: 'front-node front-source', href: REPO, target: '_blank', rel: 'noopener' },
+          el('span', { class: 'front-tag', k: 'about.source' }),
+          el('span', { class: 'front-source-url' }, REPO_TEXT))));
+  }
+
+  /** A picture of the game, shown as the game's own screen is: black around it, a thin dark-orange edge. */
+  _shot(shot, altKey) {
+    if (!shot) return null;
+    const img = el('img', {
+      class: 'front-shot', src: shot.src, width: shot.width, height: shot.height,
+      loading: 'lazy', decoding: 'async', 'data-alt': altKey, alt: '',
+    });
+    img.addEventListener('error', () => img.remove());
+    return img;
+  }
+
+  _download() {
+    return el('div', { class: 'front-download' }, el('p', { class: 'front-empty', k: 'download.empty' }));
+  }
+
+  _play() {
+    this.langInputs = {};
+    const langs = el('fieldset', { class: 'front-langs' },
+      el('legend', { class: 'front-sect-title', k: 'play.language' }),
+      LANGS.map((l) => {
+        const input = el('input', { type: 'radio', name: 'front-lang', value: l });
+        input.addEventListener('change', () => { if (input.checked) this.onLanguage(l); });
+        this.langInputs[l] = input;
+        return el('label', { class: 'front-node front-lang' },
+          input,
+          el('span', { class: 'front-lamp', 'aria-hidden': 'true' }),
+          el('span', { class: 'front-lang-name', lang: l }, LANG_NAMES[l]),
+          el('span', { class: 'front-lang-desc', k: `play.langs.${l}` }));
+      }));
+
+    this.startButton = el('button', { type: 'button', class: 'front-box front-start' },
+      el('span', { class: 'front-box-label front-start-label' }));
+    this.startButton.addEventListener('click', () => this._start());
+    this.error = el('p', { class: 'front-error', role: 'alert', hidden: true });
+
+    const keys = WORDS.en.play.keys;
+    return el('div', { class: 'front-play' },
+      langs,
+      el('div', { class: 'front-go' },
+        this.startButton,
+        this.error,
+        el('div', { class: 'front-keys' },
+          this._sectTitle('play.controls'),
+          el('dl', {}, keys.map((_, i) => el('div', {},
+            el('dt', { k: `play.keys.${i}.0` }),
+            el('dd', { k: `play.keys.${i}.1` })))))));
+  }
+
+  // ---------------------------------------------------------------- the game's pictures
+
+  async _art() {
+    this.root.style.setProperty('--front-grid', `url("${hexTile()}")`);
+    try {
+      const img = await loadImage('/api/img/select2?arc=frame');
+      const c = document.createElement('canvas');
+      c.width = img.width;
+      c.height = img.height;
+      const g = c.getContext('2d', { willReadFrequently: true });
+      g.drawImage(img, 0, 0);
+      const G = BOX.glass;
+      const w = Math.min(G.x1, img.width - 1) - G.x0 + 1;
+      const d = g.getImageData(G.x0, G.y0, w, G.y1 - G.y0 + 1);
+      for (let i = 3; i < d.data.length; i += 4) d.data[i] = G.alpha;
+      g.putImageData(d, G.x0, G.y0);
+      const box = document.createElement('canvas');
+      box.width = BOX.w;
+      box.height = BOX.h;
+      box.getContext('2d').drawImage(c, 0, 0, BOX.w, BOX.h, 0, 0, BOX.w, BOX.h);
+      this.root.style.setProperty('--front-box', `url("${box.toDataURL()}")`);
+      this.root.classList.add('has-box');
+    } catch {
+      // no picture to cut the boxes from: they keep the plain stand-in the style sheet gives them
+    }
+  }
+
+  // ---------------------------------------------------------------- language and tabs
+
+  setLanguage(lang) {
+    this.lang = LANGS.includes(lang) ? lang : 'en';
+    const W = WORDS[this.lang];
+    this.root.lang = this.lang;
+    for (const node of this.root.querySelectorAll('[data-k]')) {
+      const s = wordsAt(W, node.dataset.k);
+      if (typeof s === 'string') node.textContent = s;
+    }
+    for (const img of this.root.querySelectorAll('img[data-alt]')) img.alt = wordsAt(W, img.dataset.alt) || '';
+    const edition = panelWords(this.lang).edition;
+    for (const node of this.root.querySelectorAll('.front-edition')) node.textContent = edition;
+    this.tablist.setAttribute('aria-label', W.tabsLabel);
+    this.root.querySelector('.front-start-label').textContent = menuLabel('Start', this.lang);
+    for (const l of LANGS) this.langInputs[l].checked = l === this.lang;
+    if (this._failure) this._showError(this._failure);
+  }
+
+  select(tab, { focus = false, quiet = false } = {}) {
+    if (!TABS.includes(tab)) return;
+    this.tab = tab;
+    for (const t of TABS) {
+      const on = t === tab;
+      const b = this.tabButtons[t];
+      b.setAttribute('aria-selected', String(on));
+      b.tabIndex = on ? 0 : -1;
+      this.panes[t].hidden = !on;
+    }
+    if (focus) this.tabButtons[tab].focus();
+    if (!quiet) {
+      history.replaceState(null, '', `#${tab}`);
+      this.onTab(tab);
+    }
+  }
+
+  /** The arrow keys, Home and End move along the tabs, as tabs do. */
+  _tabKey(e) {
+    const i = TABS.indexOf(this.tab);
+    let next = -1;
+    if (e.key === 'ArrowRight') next = (i + 1) % TABS.length;
+    else if (e.key === 'ArrowLeft') next = (i + TABS.length - 1) % TABS.length;
+    else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = TABS.length - 1;
+    if (next < 0) return;
+    e.preventDefault();
+    this.select(TABS[next], { focus: true });
+  }
+
+  // ---------------------------------------------------------------- Start
+
+  /** The box flashes as the title's chosen box does, then the game starts. */
+  _start() {
+    if (this._starting) return;
+    this._starting = true;
+    this._failure = null;
+    this.error.hidden = true;
+    const b = this.startButton;
+    b.setAttribute('aria-disabled', 'true');
+    b.classList.remove('flash');
+    void b.offsetWidth; // the flash starts again from its first frame
+    b.classList.add('flash');
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    setTimeout(() => {
+      Promise.resolve()
+        .then(() => this.onStart())
+        .catch((err) => this.fail(err))
+        .finally(() => {
+          this._starting = false;
+          b.classList.remove('flash');
+          b.removeAttribute('aria-disabled');
+        });
+    }, still ? 0 : FLASH_MS);
+  }
+
+  /** The game could not be loaded: the Play page says why, and Start can be tried again. */
+  fail(err) {
+    this._failure = String((err && err.message) || err || '');
+    this._showError(this._failure);
+    if (this.root.hidden) this.show();
+    this.select('play', { quiet: true });
+  }
+
+  _showError(msg) {
+    this.error.textContent = `${WORDS[this.lang].play.failed} ${msg}`;
+    this.error.hidden = false;
+  }
+}

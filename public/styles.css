@@ -125,22 +125,6 @@ html, body {
   background: #000;
 }
 
-/* The click that launches the game (a browser's rule about sound, not the original's) */
-.launch-overlay {
-  position: absolute;
-  inset: 0;
-  z-index: 22;
-  border: 0;
-  background: #000;
-  color: #9aa3b5;
-  font: inherit;
-  font-size: 15px;
-  letter-spacing: 0.04em;
-  cursor: pointer;
-}
-
-.launch-overlay[hidden] { display: none; }
-
 /* A short notice from the port, in the manner of the game's displays */
 .stage-toast {
   position: absolute;
@@ -161,3 +145,520 @@ html, body {
 }
 
 .stage-toast[hidden] { display: none; }
+
+/* ---- The page the port opens on (front.js) ----
+   The title screen's ground, lettering and menu boxes over the Pause Panel's screen. It is page content, so
+   it scrolls and its sizes are the page's own rather than the game window's. */
+.front {
+  --front-orange: #f39800;
+  --front-deep: #8a4f00;
+  --front-amber: #ffbe3c;
+  --front-white: #f4f4ec;
+  --front-dim: #cfccbe;
+  --front-serif: "Times New Roman", Times, "Hiragino Mincho ProN", "Yu Mincho", "MS PMincho", serif;
+  --front-sans: Tahoma, Verdana, "DejaVu Sans", "Hiragino Sans", "Yu Gothic", Arial, sans-serif;
+  --front-cut: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
+  --front-cut-in: polygon(9px 0, 100% 0, 100% calc(100% - 9px), calc(100% - 9px) 100%, 0 100%, 0 9px);
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  overflow-x: hidden;
+  overflow-y: auto;
+  background: #000;
+  color: var(--front-white);
+  font-family: var(--front-sans);
+  font-size: 16px;
+  line-height: 1.6;
+  user-select: text;
+  cursor: auto;
+}
+
+.front[hidden] { display: none; }
+.front:focus { outline: none; }
+
+.front :is(button, a, label, input) { cursor: pointer; }
+.front :is(button, a):focus-visible { outline: 2px solid var(--front-amber); outline-offset: 3px; }
+
+/* the title screen's ground, dark at the edges as it is under the title */
+.front-ground {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background: #000 url("/api/img/BG02") center / cover no-repeat;
+}
+
+.front-ground::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse 80% 70% at 50% 35%, rgba(0, 0, 0, 0) 30%, rgba(0, 0, 0, 0.7) 100%);
+}
+
+/* ---- the title: its lettering, the line under it, the menu's boxes as tabs ---- */
+.front-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: clamp(18px, 5vh, 52px) 12px 0;
+}
+
+.front-title {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: min(620px, 92vw);
+  margin: 0;
+}
+
+.front-title img { display: block; max-width: 100%; height: auto; }
+.front-logo { width: 100%; }
+.front-logo-se { width: 31.3%; margin-top: -0.5%; }
+.front-title-text { display: none; }
+.front-title.no-logo img { display: none; }
+
+.front-title.no-logo .front-title-text {
+  display: block;
+  font: 700 clamp(24px, 4.5vw, 40px) / 1.2 var(--front-serif);
+  text-align: center;
+}
+
+.front-tabs {
+  display: flex;
+  justify-content: center;
+  gap: 2px;
+  width: min(596px, 100%);
+  margin-top: 26px;
+}
+
+/* A box of the title menu: select2's frame stretched in the middle, its glass lit from inside by the
+   port's orange light under the pointer and on the chosen one. */
+.front-box {
+  position: relative;
+  height: 59px;
+  min-width: 0;
+  padding: 0 22px;
+  border: 0;
+  background: none;
+  color: #fff;
+  font: 21.5px / 1 var(--front-sans);
+  letter-spacing: -1px;
+}
+
+.front-box::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 6px;
+  background: linear-gradient(#b4b1c4, #5e5b72 48%, #46435a);
+  box-shadow: inset 0 0 0 1px #24222f;
+}
+
+.front.has-box .front-box::before {
+  border: solid transparent;
+  border-width: 0 32px;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  border-image: var(--front-box) 0 32 fill / 0 32px stretch;
+}
+
+.front-box::after {
+  content: "";
+  position: absolute;
+  top: 11px;
+  left: 13px;
+  right: 13px;
+  height: 37px;
+  border-radius: 3px;
+  background: rgba(243, 152, 0, 0.06);
+  box-shadow: inset 0 0 0 1px rgb(255 170 30), inset 0 0 10px rgb(243 152 0), inset 0 0 10px rgb(243 152 0);
+  opacity: 0;
+  transition: opacity 0.12s;
+  pointer-events: none;
+}
+
+/* with no picture to cut the box from, its glass is drawn dark */
+.front:not(.has-box) .front-box::after { opacity: 1; background: rgba(28, 28, 36, 0.92); box-shadow: inset 0 0 0 1px #1a1a22; }
+.front:not(.has-box) .front-box:hover::after,
+.front:not(.has-box) .front-box[aria-selected="true"]::after { box-shadow: inset 0 0 0 1px rgb(255 170 30), inset 0 0 10px rgb(243 152 0); }
+
+.front-box-label {
+  position: relative;
+  z-index: 1;
+  white-space: nowrap;
+  text-shadow: 0 1px 2px #000;
+}
+
+.front-box:hover::after { opacity: 0.55; }
+.front-box:active::after { opacity: 1; background: rgba(255, 170, 40, 0.24); }
+.front-box[aria-selected="true"]::after,
+.front-box:focus-visible::after { opacity: 1; }
+.front-box:focus-visible { outline-offset: 1px; }
+
+.front-tab { flex: 0 1 196px; }
+
+/* the chosen box: bright, plain, bright, plain, as the title's flashes before it goes on */
+.front-box.flash::after { opacity: 1; animation: front-flash 517ms steps(1, end) forwards; }
+
+@keyframes front-flash {
+  0%, 64% {
+    background: rgba(255, 170, 40, 0.24);
+    box-shadow: inset 0 0 0 1px rgb(255 226 150), inset 0 0 14px rgb(255 190 60), inset 0 0 14px rgb(255 190 60);
+  }
+  32%, 97%, 100% {
+    background: rgba(243, 152, 0, 0.06);
+    box-shadow: inset 0 0 0 1px rgb(255 170 30), inset 0 0 10px rgb(243 152 0), inset 0 0 10px rgb(243 152 0);
+  }
+}
+
+/* ---- the Pause Panel's screen ---- */
+.front-screen {
+  position: relative;
+  width: min(1000px, calc(100% - 20px));
+  margin: 24px auto 0;
+  padding: 22px clamp(16px, 4vw, 40px) 16px;
+  border: 1px solid rgba(138, 79, 0, 0.6);
+  background-color: rgba(0, 0, 0, 0.9);
+  background-image: var(--front-grid, none);
+}
+
+.front-corner {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  border: 0 solid rgba(243, 152, 0, 0.55);
+}
+
+.front-corner.tl { top: 8px; left: 8px; border-width: 2px 0 0 2px; }
+.front-corner.tr { top: 8px; right: 8px; border-width: 2px 2px 0 0; }
+.front-corner.bl { bottom: 8px; left: 8px; border-width: 0 0 2px 2px; }
+.front-corner.br { bottom: 8px; right: 8px; border-width: 0 2px 2px 0; }
+
+.front-pane[hidden] { display: none; }
+.front-pane:focus-visible { outline: 1px dashed var(--front-deep); outline-offset: 8px; }
+
+.front-pane-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 26px;
+  padding-bottom: 8px;
+  border-bottom: 2px solid var(--front-orange);
+}
+
+.front-pane-head::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: -6px;
+  width: 96px;
+  height: 1px;
+  background: var(--front-orange);
+}
+
+.front-stripes {
+  flex: none;
+  width: 44px;
+  height: 26px;
+  background: repeating-linear-gradient(121deg, var(--front-orange) 0 6px, #000 6px 12px);
+}
+
+.front-pane-title {
+  margin: 0;
+  color: var(--front-white);
+  font: 700 27px / 1 var(--front-serif);
+  text-transform: uppercase;
+}
+
+.front-status {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  margin-left: auto;
+  font-family: var(--front-serif);
+  line-height: 1.2;
+  text-align: right;
+}
+
+/* the word blinks its line as GAME SUSPENDED does: 36 frames on, 36 off */
+.front-status-word {
+  color: var(--front-orange);
+  font-size: 12px;
+  font-weight: 700;
+  border-bottom: 2px solid var(--front-orange);
+  animation: front-blink 1.2s steps(1, end) infinite;
+}
+
+@keyframes front-blink { 50% { border-bottom-color: transparent; } }
+
+.front-edition {
+  color: var(--front-deep);
+  font-size: 9px;
+  font-weight: 700;
+  white-space: pre;
+}
+
+.front-pane-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 20px;
+  margin-top: 30px;
+  padding-top: 8px;
+  border-top: 1px solid var(--front-deep);
+  color: var(--front-orange);
+  font: 13px / 1.4 var(--front-serif);
+}
+
+.front-pane-foot p { margin: 0; }
+
+.front a { color: var(--front-amber); }
+.front a:hover { color: #ffd98a; }
+
+.front-repo { font-size: 15px; font-weight: 700; }
+
+/* ---- About ---- */
+.front-lead p { max-width: 72ch; margin: 0 0 12px; }
+
+.front-lead p:first-child {
+  color: var(--front-white);
+  font: 700 21px / 1.4 var(--front-serif);
+}
+
+.front-sect { margin-top: 36px; }
+
+/* a heading with the orange arrow of the Pause Panel's lists */
+.front-sect-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 8px;
+  color: var(--front-white);
+  font: 700 20px / 1.2 var(--front-serif);
+  text-transform: uppercase;
+}
+
+.front-sect-title::before {
+  content: "";
+  flex: none;
+  border-top: 6px solid transparent;
+  border-bottom: 6px solid transparent;
+  border-left: 9px solid var(--front-orange);
+}
+
+.front-note,
+.front-body { max-width: 72ch; margin: 0 0 14px; }
+.front-note { color: var(--front-dim); }
+
+/* the flowchart's plates: cut corners, an orange line, a tag in the corner */
+.front-node {
+  --front-line: #a5600a;
+  position: relative;
+  isolation: isolate;
+  display: block;
+  padding: 14px 18px 16px;
+}
+
+.front-node::before,
+.front-node::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+}
+
+.front-node::before { inset: 0; background: var(--front-line); clip-path: var(--front-cut); }
+.front-node::after { inset: 1.5px; background: rgba(0, 0, 0, 0.92); clip-path: var(--front-cut-in); }
+
+.front-tag {
+  display: inline-block;
+  padding: 1px 7px;
+  border: 1px solid var(--front-orange);
+  color: var(--front-orange);
+  font: 700 11px / 1.4 var(--front-serif);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.front-main {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin: 18px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* a picture of the game at the top of a plate: the game's black around it, as the wide layout letterboxes */
+.front-shot {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 768 / 500;
+  margin: 0 0 14px;
+  border: 1px solid var(--front-deep);
+  background: #000;
+  object-fit: contain;
+}
+
+.front-node-title {
+  margin: 10px 0 6px;
+  color: var(--front-white);
+  font: 700 21px / 1.2 var(--front-serif);
+}
+
+.front-main p { margin: 0; color: var(--front-dim); font-size: 15px; }
+
+.front-more {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 36px;
+  margin: 26px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.front-more li { position: relative; padding-left: 18px; }
+
+.front-more li::before {
+  content: "";
+  position: absolute;
+  top: 6px;
+  left: 0;
+  border-top: 5px solid transparent;
+  border-bottom: 5px solid transparent;
+  border-left: 7px solid var(--front-orange);
+}
+
+.front-more h4 { margin: 0; color: var(--front-white); font: 700 17px / 1.3 var(--front-serif); }
+.front-more p { margin: 2px 0 0; color: var(--front-dim); font-size: 15px; }
+
+.front-source {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  margin-top: 6px;
+  text-decoration: none;
+}
+
+.front-source-url { font: 700 18px / 1.3 var(--front-serif); text-decoration: underline; text-underline-offset: 3px; }
+.front-source:hover { --front-line: var(--front-orange); }
+
+/* ---- Download ---- */
+.front-empty {
+  margin: 60px 0 66px;
+  color: var(--front-dim);
+  font: 700 19px / 1.4 var(--front-serif);
+  text-align: center;
+}
+
+/* ---- Play ---- */
+.front-play {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 30px 44px;
+  align-items: start;
+}
+
+.front-langs { min-width: 0; margin: 0; padding: 0; border: 0; }
+.front-langs legend { padding: 0; margin-bottom: 12px; }
+
+.front-lang {
+  --front-line: #5f3c0c;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 16px;
+  align-items: center;
+  margin-bottom: 10px;
+  padding: 12px 18px;
+}
+
+.front-lang input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.front-lang:hover { --front-line: #b06c0c; }
+.front-lang:has(input:checked) { --front-line: var(--front-orange); }
+.front-lang:has(input:focus-visible) { outline: 2px solid var(--front-amber); outline-offset: 3px; }
+
+/* the lamp of the Pause Panel's keys: dark, or lit on the language picked */
+.front-lamp {
+  grid-row: span 2;
+  width: 34px;
+  height: 16px;
+  border-radius: 3px;
+  background: #241604;
+  box-shadow: inset 0 0 0 1px #6b430c, inset 0 2px 4px rgba(0, 0, 0, 0.8);
+}
+
+.front-lang:has(input:checked) .front-lamp {
+  background: radial-gradient(ellipse at 50% 40%, #fff3cc 0, var(--front-amber) 42%, var(--front-orange) 80%);
+  box-shadow: inset 0 0 0 1px #ffd27a, 0 0 10px rgba(243, 152, 0, 0.85);
+}
+
+.front-lang-name { color: var(--front-white); font: 700 21px / 1.2 var(--front-serif); }
+.front-lang-desc { color: var(--front-dim); font-size: 14px; line-height: 1.45; }
+
+.front-go { display: flex; flex-direction: column; align-items: center; padding-top: 40px; }
+.front-start { width: min(300px, 100%); font-size: 24px; }
+.front-start[aria-disabled="true"] { cursor: progress; }
+
+.front-error {
+  margin: 14px 0 0;
+  color: var(--front-amber);
+  font-weight: 700;
+  text-align: center;
+}
+
+.front-error[hidden] { display: none; }
+
+.front-keys { width: 100%; margin-top: 34px; }
+
+.front-keys dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px 16px;
+  margin: 12px 0 0;
+}
+
+.front-keys dl > div { display: contents; }
+
+.front-keys dt {
+  justify-self: start;
+  padding: 2px 8px;
+  border: 1px solid var(--front-deep);
+  color: var(--front-orange);
+  font: 700 12px / 1.5 var(--front-serif);
+  text-transform: uppercase;
+}
+
+.front-keys dd { margin: 0; align-self: center; font-size: 15px; }
+
+/* the title's copyright line */
+.front-copy {
+  display: flex;
+  justify-content: center;
+  padding: 26px 12px 30px;
+  color: var(--front-dim);
+  font-size: 13px;
+}
+
+.front-copy img { width: 401px; max-width: 90vw; height: auto; }
+
+@media (max-width: 860px) {
+  .front-main { grid-template-columns: minmax(0, 1fr); }
+  .front-play { grid-template-columns: minmax(0, 1fr); }
+  .front-go { padding-top: 0; }
+}
+
+@media (max-width: 620px) {
+  .front-more { grid-template-columns: minmax(0, 1fr); }
+  .front-tab { flex: 1 1 0; padding: 0 16px; font-size: 18px; }
+  .front-pane-title { font-size: 22px; }
+  .front-status { display: none; }
+  .front-lead p:first-child { font-size: 19px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .front-status-word, .front-box.flash::after { animation: none; }
+  .front-box::after { transition: none; }
+}
