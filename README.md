@@ -116,6 +116,31 @@ npx wrangler pages deploy dist --project-name asuka
 - **On a domain of your own**, set the zone's Browser Cache TTL (Caching → Configuration) to Respect Existing Headers. Otherwise Cloudflare's default of 4 hours overrides the `max-age=0` Pages sends with the page and its scripts, and a new build reaches players who have been before only hours later. (The pictures and sound keep a day, from `HEADERS` in [scripts/build-pages.mjs](scripts/build-pages.mjs).)
 - **A new build replaces the old one.** Pages keeps every deployment; a page left open on an older one may ask for a file the new one does not have.
 
+### Build the Windows App
+
+[desktop/](desktop) is the port as a Windows app: one window on the same page the site serves, with the game's files inside it, so it plays without a connection. It is the static copy above in an [Electron](https://www.electronjs.org) window and changes nothing of the page: [desktop/main.mjs](desktop/main.mjs) answers the page's requests from the disk at an address of the app's own (`gos://app/`), which keeps the saves and settings the page puts in its storage from one version to the next.
+
+The app is the only part of the project with dependencies (Electron, electron-builder and electron-updater, from npm), and they stay in its folder. With the static copy made (`npm run build:pages`):
+
+```bash
+cd desktop
+npm install
+npm start
+```
+
+runs it from the folder (so far only tried on a Mac). `npm run build:win` packs the Windows installer into `desktop/release/`, some 890 MB; it has been built on a Mac, which needs nothing more for it. It cuts the app's icon from the game's own picture of Rei first, as the page cuts its tab icon. The installer is for the person who runs it and asks for no administrator; it is not signed, so Windows shows its "unknown publisher" notice the first time.
+
+**Updates.** The app looks for a newer version of itself in this repository's [releases](https://github.com/waifwu/Eva/releases) a few seconds after it starts and every six hours, downloads it while the game goes on, and installs it when the app is closed; only the parts of the installer that changed are downloaded, for which Windows keeps a copy of the installer beside the app (some 2 GB on the disk in all). `Help > Check for Updates` asks at once and can install with a restart there and then. Saves are not touched. What the updater did is in `updater.log` in `%APPDATA%\Girlfriend of Steel Special Edition`. ([desktop/updater.mjs](desktop/updater.mjs))
+
+To put out a version: raise `version` in [desktop/package.json](desktop/package.json), pack it, and make a release tagged `v` and that version with the three files the updater reads (the [GitHub CLI](https://cli.github.com) here):
+
+```bash
+npm run build:win
+gh release create v1.0.1 release/latest.yml release/GirlfriendOfSteel-Setup-1.0.1.exe release/GirlfriendOfSteel-Setup-1.0.1.exe.blockmap --title 1.0.1 --notes "What changed" --latest
+```
+
+The release must be published, not a draft or a pre-release, and be the one GitHub shows as the latest; the repository must be public, as an installed app asks GitHub without signing in. Keep the older releases up: an app that updates fetches the list of its own version's parts from the release it came from. A version that changes one script is a download of about 1 MB of the 890.
+
 ### Verify All 62 Scripts & Decoders
 
 ```bash

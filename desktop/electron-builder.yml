@@ -1,0 +1,50 @@
+# How the Windows app is packed (npm run build:win). The game's files are the static copy in ../dist, which
+# `npm run build:pages` in the folder above writes; they go beside the app's own files, as they are.
+appId: date.ayanami.gos
+productName: Girlfriend of Steel Special Edition
+copyright: "Game © 1997, 2006 GAINAX, © 2006 CYBERFRONT. Port by waifwu."
+
+directories:
+  output: release          # not dist: that name is the static copy's, one folder up
+  buildResources: build
+
+# The app's own files, and nothing else of the project
+files:
+  - main.mjs
+  - updater.mjs
+  - package.json
+
+extraResources:
+  - from: ../dist
+    to: site
+    filter:
+      - "**/*"
+      - "!_headers"        # Cloudflare's, and the page's 404 page: the app answers a missing file itself
+      - "!404.html"
+      - "!**/.DS_Store"
+
+electronLanguages:
+  - en-US
+  - ru
+  - ja
+
+win:
+  target:
+    - target: nsis
+      arch: x64
+
+# One installer, for the person who runs it: no administrator is asked for, to install or to update
+nsis:
+  oneClick: true
+  perMachine: false
+  artifactName: GirlfriendOfSteel-Setup-${version}.${ext}
+  shortcutName: Girlfriend of Steel
+  deleteAppDataOnUninstall: false     # the saves stay
+
+# Where the app looks for a newer version of itself: the releases of the project's repository. Packing
+# writes this beside the app (app-update.yml) and makes latest.yml, which goes up with each release.
+publish:
+  provider: github
+  owner: waifwu
+  repo: Eva
+  releaseType: release
