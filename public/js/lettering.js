@@ -28,9 +28,11 @@ import { TITLE_NAMES, letterLogo } from './title-logo.js';
 /** The lines, drawn in place of the pictures of the same size. */
 // The two menu lines are heavy letters with a black shadow two pixels down and right; the album's two are
 // lighter and have none.
+// The menus' lines (bg02m01, bg02m02) have strokes about 4 px wide in Japanese. Tahoma's bold makes them
+// 5.6 px and its regular 3.4, so they are set regular with an edge of `stroke` px round each letter.
 const LINES = {
-  bg02m01: { px: 23, weight: 700, shadow: true },
-  bg02m02: { px: 23, weight: 700, shadow: true },
+  bg02m01: { px: 23, weight: 400, stroke: 0.6, shadow: true },
+  bg02m02: { px: 23, weight: 400, stroke: 0.6, shadow: true },
   bg02m03: { px: 25, weight: 400, shadow: false },
   msg0001: { px: 20, weight: 400, shadow: false },
 };
@@ -171,7 +173,7 @@ function capHeight(g) {
 
 // ---------------------------------------------------------------- the cyan lines
 
-function line({ text, px, weight, shadow }, w, h) {
+function line({ text, px, weight, stroke = 0, shadow }, w, h) {
   const c = makeCanvas(w, h);
   const g = c.getContext('2d');
   const room = w - 16;
@@ -186,12 +188,18 @@ function line({ text, px, weight, shadow }, w, h) {
   // the Japanese lines run from about row 4 to row h - 4: centre the capitals there
   const y = Math.round((h - 2) / 2 + capHeight(g) / 2);
   g.textBaseline = 'alphabetic';
-  if (shadow) {
-    g.fillStyle = '#000';
-    for (const [dx, dy] of [[1, 2], [2, 1], [2, 2]]) g.fillText(text, x + dx, y + dy);
-  }
-  g.fillStyle = rgb(LINE_RGB);
-  g.fillText(text, x, y);
+  g.lineWidth = stroke;
+  g.lineJoin = 'round';
+  const put = (colour, dx, dy) => {
+    g.fillStyle = colour;
+    g.fillText(text, x + dx, y + dy);
+    if (stroke) {
+      g.strokeStyle = colour;
+      g.strokeText(text, x + dx, y + dy);
+    }
+  };
+  if (shadow) for (const [dx, dy] of [[1, 2], [2, 1], [2, 2]]) put('#000', dx, dy);
+  put(rgb(LINE_RGB), 0, 0);
   return c;
 }
 
