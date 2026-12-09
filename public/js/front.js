@@ -15,6 +15,7 @@
  * language, the page scrolls, the link can be followed and the tabs work from the keyboard.
  */
 import { panelWords, menuLabel } from './ui-words.js';
+import { letter } from './lettering.js';
 
 const TABS = ['about', 'download', 'play'];
 const LANGS = ['en', 'ru', 'ja'];
@@ -80,7 +81,7 @@ const WORDS = {
         { title: 'Skip', text: 'Hold Ctrl to skip. The voice keeps in step, so the scene goes on from where you let go.' },
         { title: 'Quick save and load', text: 'On the Pause Panel\'s lamp keys. A quick load plays the scene on from where it was saved.' },
         { title: 'Log and chapter jump', text: 'Read back past lines, or jump to any chapter or ending you have reached.' },
-        { title: 'Three languages', text: 'English and Japanese from the 2006 edition, Russian from the 1997 Russian patch. The L key switches at once, menus and panels included.' },
+        { title: 'Three languages', text: 'English and Japanese from the 2006 edition, Russian from the 1997 Russian patch. The L key switches at once, the title logo, menus and panels included.' },
         { title: 'Font', text: 'Settings ▸ Font letters the lines, the choices and the log in a sans-serif, serif or rounded face instead of the game\'s own lettering. The English and Russian text was read from the game\'s line pictures.' },
         { title: 'Pacing', text: 'Voice Sync as in the original, or Click, where a click skips the rest of a line\'s voice.' },
         { title: 'Save files', text: 'Export your saves to a file and import them again.' },
@@ -157,7 +158,7 @@ const WORDS = {
         { title: 'Пропуск', text: 'Удерживайте Ctrl. Голос идёт в такт, и сцена продолжается с того места, где вы отпустили клавишу.' },
         { title: 'Быстрое сохранение и загрузка', text: 'На клавишах-лампах панели паузы. Быстрая загрузка продолжает сцену с места сохранения.' },
         { title: 'Журнал и переход по главам', text: 'Перечитывайте прошедшие реплики или переходите к любой главе и концовке, до которой уже дошли.' },
-        { title: 'Три языка', text: 'Английский и японский из издания 2006 года, русский из русского перевода 1997 года. Клавиша L переключает язык сразу, вместе с меню и панелями.' },
+        { title: 'Три языка', text: 'Английский и японский из издания 2006 года, русский из русского перевода 1997 года. Клавиша L переключает язык сразу, вместе с логотипом, меню и панелями.' },
         { title: 'Шрифт', text: 'Настройки ▸ Шрифт: реплики, варианты выбора и журнал можно показывать шрифтом без засечек, с засечками или округлым вместо надписей самой игры. Английский и русский текст прочитан с картинок реплик игры.' },
         { title: 'Темп', text: '«По озвучке», как в оригинале, или «По клику», когда щелчок обрывает голос реплики.' },
         { title: 'Файлы сохранений', text: 'Сохранения можно выгрузить в файл и загрузить обратно.' },
@@ -234,7 +235,7 @@ const WORDS = {
         { title: 'スキップ', text: 'Ctrl を押している間スキップ。音声も合わせて進むので、離した所からシーンが続きます。' },
         { title: 'クイックセーブ・ロード', text: 'ポーズパネルのランプキーで。クイックロードはセーブした所からシーンを再開します。' },
         { title: 'ログとチャプタージャンプ', text: '過去の台詞を読み返したり、到達したチャプターやエンディングへ移動できます。' },
-        { title: '3つの言語', text: '英語と日本語は2006年版から、ロシア語は1997年のロシア語パッチから。L キーでメニューやパネルも含めてすぐ切り替わります。' },
+        { title: '3つの言語', text: '英語と日本語は2006年版から、ロシア語は1997年のロシア語パッチから。L キーでタイトルロゴ・メニュー・パネルも含めてすぐ切り替わります。' },
         { title: 'フォント', text: '設定 ▸ フォントで、台詞・選択肢・ログをゲーム本来の文字の代わりにゴシック・明朝・丸ゴシックで表示できます。英語とロシア語の文章は、ゲームの台詞画像から読み取ったものです。' },
         { title: 'テキスト送り', text: 'オリジナルどおりの「ボイス同期」と、クリックで台詞の音声を飛ばせる「クリック送り」。' },
         { title: 'セーブファイル', text: 'セーブデータをファイルに書き出し、また読み込めます。' },
@@ -372,13 +373,14 @@ export class FrontPage {
     R.className = 'front';
     R.replaceChildren();
 
+    // the pictures are given once the language is known (setLanguage): the logo is lettered in it
     const logo = el('img', {
-      class: 'front-logo', src: '/api/img/BG02tl01', width: 889, height: 256, decoding: 'async',
-      alt: WORDS.en.title.main, 'data-alt': 'title.main',
+      class: 'front-logo', width: 889, height: 256, decoding: 'async',
+      alt: WORDS.en.title.main, 'data-alt': 'title.main', 'data-pic': 'BG02tl01',
     });
     const logoSe = el('img', {
-      class: 'front-logo-se', src: '/api/img/BG02tl02', width: 278, height: 95, decoding: 'async',
-      alt: WORDS.en.title.se, 'data-alt': 'title.se',
+      class: 'front-logo-se', width: 278, height: 95, decoding: 'async',
+      alt: WORDS.en.title.se, 'data-alt': 'title.se', 'data-pic': 'BG02tl02',
     });
     const title = el('h1', { class: 'front-title' },
       logo, logoSe,
@@ -387,6 +389,10 @@ export class FrontPage {
     const noLogo = () => title.classList.add('no-logo');
     logo.addEventListener('error', noLogo);
     logoSe.addEventListener('error', noLogo);
+    this.logos = [logo, logoSe];
+    this._noLogo = noLogo;
+    this._logoUrls = new Map();
+    this._logoToken = 0;
 
     this.tabButtons = {};
     const tablist = el('div', { class: 'front-tabs', role: 'tablist' });
@@ -560,6 +566,39 @@ export class FrontPage {
     this.root.querySelector('.front-start-label').textContent = menuLabel('Start', this.lang);
     for (const l of LANGS) this.langInputs[l].checked = l === this.lang;
     if (this._failure) this._showError(this._failure);
+    this._letterLogos(this.lang);
+  }
+
+  /**
+   * The title's two pictures in `lang`: the game's own in Japanese, lettered anew in English and Russian
+   * (title-logo.js), as the title screen shows them. Until they are ready the pictures shown stay.
+   */
+  async _letterLogos(lang) {
+    const token = ++this._logoToken;
+    const srcs = await Promise.all(this.logos.map((img) => this._logoSrc(img.dataset.pic, lang)));
+    if (token !== this._logoToken) return;
+    if (srcs.some((src) => !src)) { this._noLogo(); return; }
+    this.logos.forEach((img, i) => { if (img.getAttribute('src') !== srcs[i]) img.src = srcs[i]; });
+  }
+
+  _logoSrc(name, lang) {
+    const url = `/api/img/${name}`;
+    if (lang === 'ja') return Promise.resolve(url);
+    const key = `${name}#${lang}`;
+    if (!this._logoUrls.has(key)) {
+      this._logoUrls.set(key, (async () => {
+        const res = await fetch(url);
+        if (!res.ok) return null;
+        const pic = await letter(name.toLowerCase(), await createImageBitmap(await res.blob()), lang);
+        const c = document.createElement('canvas');
+        c.width = pic.width;
+        c.height = pic.height;
+        c.getContext('2d').drawImage(pic, 0, 0);
+        const blob = await new Promise((done) => c.toBlob(done, 'image/png'));
+        return blob ? URL.createObjectURL(blob) : null;
+      })().catch(() => null));
+    }
+    return this._logoUrls.get(key);
   }
 
   select(tab, { focus = false, quiet = false } = {}) {

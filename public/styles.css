@@ -213,6 +213,8 @@ html, body {
 .front-title img { display: block; max-width: 100%; height: auto; }
 .front-logo { width: 100%; }
 .front-logo-se { width: 31.3%; margin-top: -0.5%; }
+/* the logo is given its picture once it has been lettered in the page's language */
+.front-title img:not([src]) { visibility: hidden; }
 .front-title-text { display: none; }
 .front-title.no-logo img { display: none; }
 

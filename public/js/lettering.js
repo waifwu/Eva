@@ -18,10 +18,12 @@
  * The save slot's place name is drawn by the save panel itself (placeName below), since an English name
  * is wider than the Japanese strip it replaces.
  *
- * Every change is drawn here over the original picture in its own colours; no picture is added.
+ * Every change is drawn here over the original picture in its own colours; no picture is added. The title
+ * logo (BG02tl01, BG02tl02) is the exception: it is lettered anew on a picture of its size (title-logo.js).
  */
 
 import { pictureWords } from './ui-words.js';
+import { TITLE_NAMES, letterLogo } from './title-logo.js';
 
 /** The lines, drawn in place of the pictures of the same size. */
 // The two menu lines are heavy letters with a black shadow two pixels down and right; the album's two are
@@ -115,7 +117,7 @@ export function pictureName(url) {
 /** True when `name` is a picture this module letters for `lang`. */
 export function letters(name, lang) {
   if (lang === 'ja') return false;
-  return NAMES.has(name) || (lang === 'ru' && NAMES_RU.has(name));
+  return NAMES.has(name) || TITLE_NAMES.has(name) || (lang === 'ru' && NAMES_RU.has(name));
 }
 
 /**
@@ -127,7 +129,8 @@ export async function letter(name, img, lang = 'en') {
     const words = pictureWords(lang);
     const ru = lang === 'ru';
     let c = null;
-    if (LINES[name]) c = line({ ...LINES[name], text: words.lines[name] }, img.width, img.height);
+    if (TITLE_NAMES.has(name)) c = letterLogo(name, img, lang);
+    else if (LINES[name]) c = line({ ...LINES[name], text: words.lines[name] }, img.width, img.height);
     else if (name === 'savpnl1') {
       c = relabelReturn(img, words.back);
       if (ru) {

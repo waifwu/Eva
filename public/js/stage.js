@@ -19,6 +19,7 @@ import { SavePanel } from './panel-save.js';
 import { AlbumPanel } from './panel-album.js';
 import { PausePanel } from './panel-pause.js';
 import { pictureName, letters, letter } from './lettering.js';
+import { TITLE_NAMES } from './title-logo.js';
 
 const MAX_STEPS_PER_PAINT = 18;  // a quarter of a second of catching up, then time is dropped
 const BITMAP_CACHE = 96;
@@ -182,6 +183,21 @@ export class StageRenderer extends StageCore {
     this.album.relang();
     this.savePanel.relang();
     this.pause.relang();
+    this._relangLogo();
+  }
+
+  /** The title logo on screen is lettered in the new language: its layers get the picture lettered anew. */
+  _relangLogo() {
+    for (const layer of this.bg02) {
+      for (const q of [layer.cur, layer.old]) {
+        const pic = q.pic;
+        if (!pic || !TITLE_NAMES.has(pic.key)) continue;
+        const lang = this.lang; // held down, L switches again before a picture is ready: the last one counts
+        this._load('img', pic.name, pic.mask ? { mask: pic.mask } : {}).then((b) => {
+          if (b && q.pic === pic && this.lang === lang) pic.img = b.img;
+        });
+      }
+    }
   }
 
   _fetchBitmap(url) {
