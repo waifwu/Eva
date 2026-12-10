@@ -26,6 +26,8 @@ extraResources:
 electronLanguages:
   - en-US
   - ru
+  - es
+  - es-419
   - ja
 
 win:

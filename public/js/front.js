@@ -21,8 +21,8 @@ import { at, inApp, staticCopy } from './site.js';
 
 // an app has no Download tab: it is what the tab gives
 const TABS = inApp ? ['about', 'play'] : ['about', 'download', 'play'];
-const LANGS = ['en', 'ru', 'ja'];
-const LANG_NAMES = { en: 'English', ru: 'Русский', ja: '日本語' };
+const LANGS = ['en', 'ru', 'es', 'ja'];
+const LANG_NAMES = { en: 'English', ru: 'Русский', es: 'Español', ja: '日本語' };
 const REPO = 'https://github.com/waifwu/Eva';
 const REPO_TEXT = 'github.com/waifwu/Eva';
 // The port's apps, each a file of the newest release under a name that stays the same from release to
@@ -39,11 +39,15 @@ const APP_ORDER = /Android/i.test(navigator.userAgent) ? ['android', 'windows', 
   : /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints < 2 ? ['mac', 'windows', 'android']
     : ['windows', 'mac', 'android'];
 // Pictures of the port's three main extras, taken from the port early in the story (Chapters 1 and 2).
-// Whose the Russian translation is: the two sites it came from, by the names they go by
-const CREDITS = [
-  { name: 'Living FLCL', href: 'https://livingflcl.evanotend.com/games/girlfriend-of-steel.html#totop' },
-  { name: 'Evangelion Not End', href: 'https://evanotend.com/' },
-];
+// Whose the fan translations are. Russian: the two sites it came from, by the names they go by. Spanish: the
+// patch names its makers in its own first lines, which the credit's words repeat; it has no site to link.
+const CREDITS = {
+  ru: [
+    { name: 'Living FLCL', href: 'https://livingflcl.evanotend.com/games/girlfriend-of-steel.html#totop' },
+    { name: 'Evangelion Not End', href: 'https://evanotend.com/' },
+  ],
+  es: [],
+};
 
 const SHOTS = [
   { src: '/img/about-flowchart.webp', width: 768, height: 500 },
@@ -65,7 +69,10 @@ const WORDS = {
     title: { main: 'Neon Genesis Evangelion: Girlfriend of Steel', se: 'Special Edition', text: 'Neon Genesis Evangelion: Girlfriend of Steel Special Edition' },
     tabsLabel: 'Pages',
     tabs: { about: 'About', download: 'Download', play: 'Play' },
-    credits: { title: 'Russian translation', text: 'The Russian subtitles come from the fan translation by:' },
+    credits: {
+      ru: { title: 'Russian translation', text: 'The Russian subtitles come from the fan translation by:' },
+      es: { title: 'Spanish translation', text: 'The Spanish subtitles come from the fan translation by Fansubs of Steel: Masterjuantex translated it from EclipseZeta\'s English, and roxfan edited and rebuilt it.' },
+    },
     heads: { about: 'About', download: 'Download', play: 'Play' },
     status: 'WEB PORT',
     foot: {
@@ -76,7 +83,7 @@ const WORDS = {
     about: {
       lead: [
         'A port of Neon Genesis Evangelion: Girlfriend of Steel Special Edition, the 2006 Windows release, that plays in a web browser.',
-        'It runs the game\'s own 62 scripts on the game\'s own files: the pictures, voices, music, menus and timing are the original\'s, in English, Russian or Japanese.',
+        'It runs the game\'s own 62 scripts on the game\'s own files: the pictures, voices, music, menus and timing are the original\'s, in English, Russian, Spanish or Japanese.',
       ],
       // the end of the last lead paragraph, so it starts with the space between the two (Japanese has none):
       // where the game's files come from, a static copy such as the site or a folder on the server's computer
@@ -110,8 +117,8 @@ const WORDS = {
         { title: 'Skip', text: 'Hold Ctrl to skip. The voice keeps in step, so the scene goes on from where you let go.' },
         { title: 'Quick save and load', text: 'On the Pause Panel\'s lamp keys. A quick load plays the scene on from where it was saved.' },
         { title: 'Log and chapter jump', text: 'Read back past lines, or jump to any chapter or ending you have reached.' },
-        { title: 'Three languages', text: 'English and Japanese from the 2006 edition, Russian from the 1997 Russian patch. The L key switches at once, the title logo, menus and panels included.' },
-        { title: 'Font', text: 'Settings ▸ Font letters the lines, the choices and the log in a sans-serif, serif or rounded face instead of the game\'s own lettering. The English and Russian text was read from the game\'s line pictures.' },
+        { title: 'Four languages', text: 'English and Japanese from the 2006 edition, Russian and Spanish from fan patches for the 1997 edition. The L key switches at once, the title logo, menus and panels included.' },
+        { title: 'Font', text: 'Settings ▸ Font letters the lines, the choices and the log in a sans-serif, serif or rounded face instead of the game\'s own lettering. The English, Russian and Spanish text was read from the game\'s line pictures.' },
         { title: 'Pacing', text: 'Voice Sync as in the original, or Click, where a click skips the rest of a line\'s voice.' },
         { title: 'Save files', text: 'Export your saves to a file and import them again.' },
         { title: 'Clean sound', text: 'Played through Web Audio: no pop when a sound stops, and no gap when ambience loops.' },
@@ -150,6 +157,7 @@ const WORDS = {
       langs: {
         en: 'Subtitles from the 2006 Special Edition',
         ru: 'Subtitles from the 1997 Russian patch; scenes new in 2006 are skipped',
+        es: 'Subtitles from the Spanish patch for the 1997 edition; scenes new in 2006 are skipped',
         ja: 'The original Japanese script',
       },
       controls: 'Controls',
@@ -181,7 +189,10 @@ const WORDS = {
     title: { main: 'Евангелион Нового Поколения: Стальная подружка', se: 'Особое издание', text: 'Евангелион Нового Поколения: Стальная подружка. Особое издание' },
     tabsLabel: 'Разделы',
     tabs: { about: 'Об игре', download: 'Скачать', play: 'Играть' },
-    credits: { title: 'Русский перевод', text: 'Русские субтитры взяты из любительского перевода команд:' },
+    credits: {
+      ru: { title: 'Русский перевод', text: 'Русские субтитры взяты из любительского перевода команд:' },
+      es: { title: 'Испанский перевод', text: 'Испанские субтитры взяты из любительского перевода команды Fansubs of Steel: Masterjuantex перевёл игру с английского перевода EclipseZeta, а roxfan отредактировал и собрал перевод.' },
+    },
     heads: { about: 'Об игре', download: 'Скачать', play: 'Играть' },
     status: 'ВЕБ-ВЕРСИЯ',
     foot: {
@@ -192,7 +203,7 @@ const WORDS = {
     about: {
       lead: [
         'Порт Neon Genesis Evangelion: Girlfriend of Steel Special Edition, издания для Windows 2006 года, который работает в браузере.',
-        'Он исполняет 62 сценария самой игры на её собственных файлах: картинки, голоса, музыка, меню и тайминги остаются как в оригинале, на английском, русском или японском.',
+        'Он исполняет 62 сценария самой игры на её собственных файлах: картинки, голоса, музыка, меню и тайминги остаются как в оригинале, на английском, русском, испанском или японском.',
       ],
       files: {
         site: ' Этот сайт отдаёт файлы игры вместе с портом, так что ничего не нужно устанавливать и своя копия игры не нужна.',
@@ -224,8 +235,8 @@ const WORDS = {
         { title: 'Пропуск', text: 'Удерживайте Ctrl. Голос идёт в такт, и сцена продолжается с того места, где вы отпустили клавишу.' },
         { title: 'Быстрое сохранение и загрузка', text: 'На клавишах-лампах панели паузы. Быстрая загрузка продолжает сцену с места сохранения.' },
         { title: 'Журнал и переход по главам', text: 'Перечитывайте прошедшие реплики или переходите к любой главе и концовке, до которой уже дошли.' },
-        { title: 'Три языка', text: 'Английский и японский из издания 2006 года, русский из русского перевода 1997 года. Клавиша L переключает язык сразу, вместе с логотипом, меню и панелями.' },
-        { title: 'Шрифт', text: 'Настройки ▸ Шрифт: реплики, варианты выбора и журнал можно показывать шрифтом без засечек, с засечками или округлым вместо надписей самой игры. Английский и русский текст прочитан с картинок реплик игры.' },
+        { title: 'Четыре языка', text: 'Английский и японский из издания 2006 года, русский и испанский из любительских переводов издания 1997 года. Клавиша L переключает язык сразу, вместе с логотипом, меню и панелями.' },
+        { title: 'Шрифт', text: 'Настройки ▸ Шрифт: реплики, варианты выбора и журнал можно показывать шрифтом без засечек, с засечками или округлым вместо надписей самой игры. Английский, русский и испанский текст прочитан с картинок реплик игры.' },
         { title: 'Темп', text: '«По озвучке», как в оригинале, или «По клику», когда щелчок обрывает голос реплики.' },
         { title: 'Файлы сохранений', text: 'Сохранения можно выгрузить в файл и загрузить обратно.' },
         { title: 'Чистый звук', text: 'Звук идёт через Web Audio: без щелчка при остановке и без паузы, когда фоновый звук повторяется.' },
@@ -264,6 +275,7 @@ const WORDS = {
       langs: {
         en: 'Субтитры из Special Edition 2006 года',
         ru: 'Субтитры из русского перевода 1997 года; сцены, добавленные в 2006 году, пропускаются',
+        es: 'Субтитры из испанского перевода издания 1997 года; сцены, добавленные в 2006 году, пропускаются',
         ja: 'Оригинальный японский текст',
       },
       controls: 'Управление',
@@ -291,11 +303,133 @@ const WORDS = {
       failed: 'Не удалось загрузить игру:',
     },
   },
+  es: {
+    // the Spanish translation keeps the game's English name, and so does the logo (title-logo.js)
+    title: { main: 'Neon Genesis Evangelion: Girlfriend of Steel', se: 'Special Edition', text: 'Neon Genesis Evangelion: Girlfriend of Steel Special Edition' },
+    tabsLabel: 'Páginas',
+    tabs: { about: 'Acerca de', download: 'Descargar', play: 'Jugar' },
+    credits: {
+      ru: { title: 'Traducción al ruso', text: 'Los subtítulos en ruso proceden de la traducción de aficionados de:' },
+      es: { title: 'Traducción al español', text: 'Los subtítulos en español proceden de la traducción de aficionados de Fansubs of Steel: Masterjuantex la tradujo del inglés de EclipseZeta, y roxfan la editó y recompiló.' },
+    },
+    heads: { about: 'Acerca de', download: 'Descargar', play: 'Jugar' },
+    status: 'VERSIÓN WEB',
+    foot: {
+      about: 'Esc en una escena abre el panel de pausa',
+      download: '',
+      play: 'Elige un idioma y pulsa Empezar',
+    },
+    about: {
+      lead: [
+        'Una adaptación de Neon Genesis Evangelion: Girlfriend of Steel Special Edition, la edición de 2006 para Windows, que se juega en un navegador web.',
+        'Ejecuta los 62 guiones del propio juego sobre sus propios archivos: las imágenes, las voces, la música, los menús y los tiempos son los del original, en inglés, ruso, español o japonés.',
+      ],
+      files: {
+        site: ' Este sitio trae consigo los archivos del juego, así que no hay nada que instalar ni hace falta tener una copia del juego.',
+        folder: ' Los lee de una copia de la Special Edition de 2006, en una carpeta de este ordenador.',
+      },
+      addsTitle: 'Lo que añade esta versión',
+      addsLead: 'Los extras están en el panel de pausa, que se abre con Esc en una escena. Está hecho con las ilustraciones del propio panel de guardado, así que parece un panel más del juego.',
+      main: [
+        {
+          where: 'Panel de pausa ▸ Diagrama',
+          title: 'Diagrama',
+          text: 'Las cinco elecciones de la historia en un solo diagrama, del prólogo a los finales. La respuesta elegida en esta partida está iluminada, y un clic en una elección vuelve a ella con su ventana abierta.',
+          shot: 'El diagrama al principio de la historia: los primeros capítulos y, después, una elección aún sin leer',
+        },
+        {
+          where: 'Panel de pausa ▸ Pista',
+          title: 'Pista',
+          text: 'En las partes de exploración, el menor número de acciones de mirar, hablar, pensar e ir que hacen avanzar la historia desde donde estás. Juega por adelantado en una copia de tu partida, así que cuenta lo que ya has visto.',
+          shot: 'La página de pista en el zapatero del instituto: ir al pasillo, luego a la clase, y la historia continúa',
+        },
+        {
+          where: 'Ajustes ▸ Vista',
+          title: 'Vista ancha',
+          text: 'Las escenas de la historia llenan la ventana del navegador, con los textos y las caras sobre la imagen en lugar de en una banda negra debajo. La disposición original está a un solo cambio.',
+          shot: 'Una escena del instituto en la vista ancha, con la cara y el texto sobre la imagen',
+        },
+      ],
+      more: [
+        { title: 'Saltar', text: 'Mantén pulsado Ctrl para saltar. La voz sigue el paso, así que la escena continúa desde donde sueltas.' },
+        { title: 'Guardado y carga rápidos', text: 'En las teclas luminosas del panel de pausa. Una carga rápida reanuda la escena desde donde se guardó.' },
+        { title: 'Historial y salto de capítulo', text: 'Relee los textos anteriores o salta a cualquier capítulo o final al que hayas llegado.' },
+        { title: 'Cuatro idiomas', text: 'Inglés y japonés de la edición de 2006, ruso y español de parches de aficionados para la edición de 1997. La tecla L cambia al instante, incluidos el logotipo del título, los menús y los paneles.' },
+        { title: 'Fuente', text: 'Ajustes ▸ Fuente muestra los textos, las elecciones y el historial en una letra sin serifas, con serifas o redondeada en lugar de la rotulación propia del juego. El texto en inglés, ruso y español se leyó de las imágenes de texto del juego.' },
+        { title: 'Ritmo', text: 'Con las voces, como en el original, o Con clic, donde un clic salta el resto de la voz de una línea.' },
+        { title: 'Archivos de guardado', text: 'Exporta tus partidas a un archivo e impórtalas de nuevo.' },
+        { title: 'Sonido limpio', text: 'Se reproduce con Web Audio: sin chasquidos cuando un sonido se detiene y sin cortes cuando el ambiente se repite.' },
+        { title: 'Álbum', text: 'La rueda del ratón amplía en torno al puntero, y una miniatura bloqueada ya no impide que las demás respondan.' },
+      ],
+      builtTitle: 'Cómo está hecho',
+      built: [
+        'El servidor es un pequeño programa de Node.js sin paquetes de npm. Abre los archivos del juego y decodifica lo que la página pide en el momento: imágenes BP3, animaciones ZDF, el texto de los guiones y de los subtítulos, y sonido WAV enviado por partes.',
+        'En el navegador, un motor de guiones ejecuta los guiones del juego con sus variables, bifurcaciones, menús de exploración y ventanas de elección. Un escenario en canvas dibuja las escenas y los paneles originales de título, ajustes, álbum y guardado, y la Web Audio API reproduce el sonido con los niveles y fundidos del original.',
+        'Para ejecutarlo tú mismo necesitas Node.js 20 o posterior y la carpeta del juego; después, npm start.',
+      ],
+      source: 'Código fuente',
+    },
+    download: {
+      get: 'Descargar',
+      apps: {
+        windows: {
+          title: 'Windows',
+          text: 'El juego completo en un solo instalador, de unos 890 MB. Funciona sin conexión, guarda las partidas en tu ordenador y se actualiza solo.',
+          note: 'El instalador no está firmado, así que Windows muestra un aviso de «editor desconocido» la primera vez: elige Más información y, después, Ejecutar de todas formas.',
+        },
+        mac: {
+          title: 'macOS',
+          text: 'El juego completo en una sola app, de unos 900 MB, para Mac con chip de Apple (M1 y posteriores) con macOS 13 o posterior; no funciona en Mac con Intel. Funciona sin conexión, guarda las partidas en tu Mac y te avisa cuando sale una versión nueva.',
+          note: 'La app no está firmada con un certificado de Apple, así que macOS no la abrirá la primera vez. Intenta abrirla y cierra el aviso; después abre Ajustes del Sistema > Privacidad y seguridad y, en Seguridad, elige Abrir igualmente. Solo hace falta una vez.',
+        },
+        android: {
+          title: 'Android',
+          text: 'El juego completo en una sola app, de unos 790 MB, para Android 8 y posteriores. Funciona sin conexión, guarda las partidas en tu teléfono y te avisa cuando sale una versión nueva.',
+          note: 'Se instala desde este archivo y no desde una tienda, así que Android te pide una vez que permitas a tu navegador instalar apps.',
+        },
+      },
+    },
+    play: {
+      language: 'Idioma',
+      langs: {
+        en: 'Subtítulos de la Special Edition de 2006',
+        ru: 'Subtítulos del parche ruso de 1997; se omiten las escenas nuevas de 2006',
+        es: 'Subtítulos del parche español para la edición de 1997; se omiten las escenas nuevas de 2006',
+        ja: 'El texto original en japonés',
+      },
+      controls: 'Controles',
+      keys: [
+        ['Clic, Espacio, Intro', 'Siguiente línea'],
+        ['Ctrl (mantener)', 'Saltar'],
+        ['Esc', 'Panel de pausa'],
+        ['Clic derecho', 'Atrás'],
+        ['Rueda', 'Desplazar una lista, ampliar una imagen del álbum'],
+        ['Botón central', 'La imagen del álbum entera de nuevo'],
+        ['L', 'Cambiar de idioma'],
+        ['Alt + Intro', 'Pantalla completa'],
+      ],
+      touch: 'Pantalla táctil',
+      touchKeys: [
+        ['Toque', 'Siguiente línea, o el botón bajo el dedo'],
+        ['Deslizar hacia abajo, la pestaña PAUSA', 'Panel de pausa'],
+        ['Mantener pulsado', 'Atrás, como un clic derecho'],
+        ['Dos dedos (mantener)', 'Saltar'],
+        ['Arrastrar', 'Indicadores, barras de desplazamiento, listas'],
+        ['Pellizcar, arrastrar', 'Ampliar y mover una imagen del álbum'],
+        ['Toque con dos dedos', 'La imagen del álbum entera de nuevo'],
+        ['Panel de pausa, Ajustes', 'Idioma, pantalla completa'],
+      ],
+      failed: 'No se pudo cargar el juego:',
+    },
+  },
   ja: {
     title: { main: '新世紀エヴァンゲリオン 鋼鉄のガールフレンド', se: '特別編', text: '新世紀エヴァンゲリオン 鋼鉄のガールフレンド 特別編' },
     tabsLabel: 'ページ',
     tabs: { about: '概要', download: 'ダウンロード', play: 'プレイ' },
-    credits: { title: 'ロシア語翻訳', text: 'ロシア語字幕は、次のチームによるファン翻訳です。' },
+    credits: {
+      ru: { title: 'ロシア語翻訳', text: 'ロシア語字幕は、次のチームによるファン翻訳です。' },
+      es: { title: 'スペイン語翻訳', text: 'スペイン語字幕は、Fansubs of Steel によるファン翻訳です。EclipseZeta の英訳から Masterjuantex が翻訳し、roxfan が編集・再構築しました。' },
+    },
     heads: { about: '概要', download: 'ダウンロード', play: 'プレイ' },
     status: 'WEB PORT',
     foot: {
@@ -306,7 +440,7 @@ const WORDS = {
     about: {
       lead: [
         '『新世紀エヴァンゲリオン 鋼鉄のガールフレンド 特別編』（2006年・Windows版）を、ウェブブラウザで遊べるようにした移植版です。',
-        'ゲーム本来の62本のスクリプトを、ゲーム自身のデータで動かします。画像・音声・音楽・メニュー・タイミングはオリジナルのままで、英語・ロシア語・日本語に対応しています。',
+        'ゲーム本来の62本のスクリプトを、ゲーム自身のデータで動かします。画像・音声・音楽・メニュー・タイミングはオリジナルのままで、英語・ロシア語・スペイン語・日本語に対応しています。',
       ],
       files: {
         site: 'ゲームのデータはこのサイトが一緒に配信するので、インストールもゲーム本体も必要ありません。',
@@ -338,8 +472,8 @@ const WORDS = {
         { title: 'スキップ', text: 'Ctrl を押している間スキップ。音声も合わせて進むので、離した所からシーンが続きます。' },
         { title: 'クイックセーブ・ロード', text: 'ポーズパネルのランプキーで。クイックロードはセーブした所からシーンを再開します。' },
         { title: 'ログとチャプタージャンプ', text: '過去の台詞を読み返したり、到達したチャプターやエンディングへ移動できます。' },
-        { title: '3つの言語', text: '英語と日本語は2006年版から、ロシア語は1997年のロシア語パッチから。L キーでタイトルロゴ・メニュー・パネルも含めてすぐ切り替わります。' },
-        { title: 'フォント', text: '設定 ▸ フォントで、台詞・選択肢・ログをゲーム本来の文字の代わりにゴシック・明朝・丸ゴシックで表示できます。英語とロシア語の文章は、ゲームの台詞画像から読み取ったものです。' },
+        { title: '4つの言語', text: '英語と日本語は2006年版から、ロシア語とスペイン語は1997年版用のファン翻訳パッチから。L キーでタイトルロゴ・メニュー・パネルも含めてすぐ切り替わります。' },
+        { title: 'フォント', text: '設定 ▸ フォントで、台詞・選択肢・ログをゲーム本来の文字の代わりにゴシック・明朝・丸ゴシックで表示できます。英語・ロシア語・スペイン語の文章は、ゲームの台詞画像から読み取ったものです。' },
         { title: 'テキスト送り', text: 'オリジナルどおりの「ボイス同期」と、クリックで台詞の音声を飛ばせる「クリック送り」。' },
         { title: 'セーブファイル', text: 'セーブデータをファイルに書き出し、また読み込めます。' },
         { title: 'クリアな音', text: 'Web Audio で鳴らすので、音を止めてもプツッと鳴らず、ループする環境音にも切れ目がありません。' },
@@ -378,6 +512,7 @@ const WORDS = {
       langs: {
         en: '2006年版「特別編」の英語字幕',
         ru: '1997年のロシア語パッチの字幕（2006年の新しいシーンは省略）',
+        es: '1997年版用スペイン語パッチの字幕（2006年の新しいシーンは省略）',
         ja: 'オリジナルの日本語テキスト',
       },
       controls: '操作',
@@ -622,14 +757,17 @@ export class FrontPage {
       this._credits());
   }
 
-  /** The Russian translation's credit: a line, and each site's name as a link to it. On About and on Play. */
+  /**
+   * The fan translations' credits, one after the other: a line, and where there is a site to go to, its name
+   * as a link to it. On About and on Play.
+   */
   _credits() {
-    return el('section', { class: 'front-sect front-credits' },
-      this._sectTitle('credits.title'),
-      el('p', { class: 'front-note', k: 'credits.text' }),
-      el('div', { class: 'front-credit-links' }, CREDITS.map((c) => el('a', {
+    return el('div', { class: 'front-credits' }, Object.entries(CREDITS).map(([lang, sites]) => el('section', { class: 'front-sect' },
+      this._sectTitle(`credits.${lang}.title`),
+      el('p', { class: 'front-note', k: `credits.${lang}.text` }),
+      sites.length ? el('div', { class: 'front-credit-links' }, sites.map((c) => el('a', {
         class: 'front-node front-source front-credit', href: c.href, target: '_blank', rel: 'noopener',
-      }, el('span', { class: 'front-source-url' }, c.name)))));
+      }, el('span', { class: 'front-source-url' }, c.name)))) : null)));
   }
 
   /** A picture of the game, shown as the game's own screen is: black around it, a thin dark-orange edge. */
@@ -746,7 +884,8 @@ export class FrontPage {
   }
 
   /**
-   * The title's two pictures in `lang`: the game's own in Japanese, lettered anew in English and Russian
+   * The title's two pictures in `lang`: the game's own in Japanese, lettered anew in English and Russian, the
+   * English ones in Spanish
    * (title-logo.js), as the title screen shows them. Until they are ready the pictures shown stay.
    */
   async _letterLogos(lang, tries = 0) {

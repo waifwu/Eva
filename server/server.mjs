@@ -16,12 +16,14 @@ import {
   readSlice,
 } from './decoders.mjs';
 import { parseScript } from './script-parser.mjs';
-import { filmOrder, pictureOrder, soundOrder } from '../public/js/asset-paths.js';
+import { filmOrder, pictureOrder, soundOrder, PATCH_LANGS } from '../public/js/asset-paths.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = path.resolve(__dirname, '..');
 const PUBLIC_DIR = path.join(PROJECT_ROOT, 'public');
 const RU_DIR = path.join(PROJECT_ROOT, 'data', 'ru');
+const ES_DIR = path.join(PROJECT_ROOT, 'data', 'es');
+// The fan translations of the 1997 edition (PATCH_LANGS, asset-paths.js): each a TEXTBMP.DAT of line pictures.
 // The text of every line, read from the subtitle pictures: the page letters a line with it when a font other
 // than the original is picked in Settings.
 const LINES_PATH = path.join(PROJECT_ROOT, 'data', 'lines.json');
@@ -56,12 +58,17 @@ export const WEBP_SETS = [
 export const WEBP_INDEX = 'index.json';
 export const webpDirOf = (seDir) => process.env.GOS_WEBP_DIR || path.join(seDir, 'webp');
 const LINE_BITMAP_H = 44; // height of one line of this game's own text pictures
-// Lines the 1997 Russian patch carries but never translated: their pictures still hold the Japanese text.
-// Russian mode shows the English line for them, as it does for the scenes the patch does not have at all.
-const RU_LEFT_IN_JAPANESE = new Set([
+// Lines a 1997 patch carries but never translated: their pictures still hold the Japanese text. The patch's
+// language shows the English line for them, as it does for the scenes the patch does not have at all.
+const RU_LEFT_IN_JAPANESE = [
   'a223059', 'a28043', 'a28209', 'a390102', 'g06012', 'g06015', 'g07005', 'g07007', 'g11039', 'g19b017',
   'g19c009',
-]);
+];
+const LEFT_IN_JAPANESE = {
+  ru: new Set(RU_LEFT_IN_JAPANESE),
+  // The Spanish patch was made over the Russian one's files: the same lines are still Japanese in it.
+  es: new Set(RU_LEFT_IN_JAPANESE),
+};
 const PORT = Number.parseInt(process.env.PORT || '5173', 10);
 
 class LruCache {
@@ -148,7 +155,7 @@ function readWebpIndex(dir, index = null) {
  * from it and not from the game's archives. `webpIndex` is that copy's index, for convert-pictures' own
  * check of it before the index is written.
  */
-export function createAssetStore(seDir = SE_DIR, ruDir = RU_DIR, soundDir = soundDirOf(seDir), pictureDir = pictureDirOf(seDir), { unchecked = false, webpDir = webpDirOf(seDir), webpIndex = null } = {}) {
+export function createAssetStore(seDir = SE_DIR, ruDir = RU_DIR, soundDir = soundDirOf(seDir), pictureDir = pictureDirOf(seDir), { unchecked = false, webpDir = webpDirOf(seDir), webpIndex = null, esDir = ES_DIR } = {}) {
   if (!fs.existsSync(path.join(seDir, 'text.idx'))) {
     throw new Error(`2006 SE directory not found or missing text.idx: ${seDir}`);
   }
@@ -203,15 +210,30 @@ export function createAssetStore(seDir = SE_DIR, ruDir = RU_DIR, soundDir = soun
     fds.set(bins[base].binPath, fs.openSync(bins[base].binPath, 'r'));
   }
 
-  const ruTextBmp = readRuTextBmpIndex(ruDir);
-  if (fs.existsSync(ruTextBmp.datPath)) {
-    fds.set(ruTextBmp.datPath, fs.openSync(ruTextBmp.datPath, 'r'));
+  // the line pictures of each 1997 patch (the index is the same for both: TEXTBMP.TXT beside TEXTBMP.DAT)
+  const patchTextBmp = { ru: readRuTextBmpIndex(ruDir), es: readRuTextBmpIndex(esDir) };
+  for (const ix of Object.values(patchTextBmp)) {
+    if (fs.existsSync(ix.datPath)) fds.set(ix.datPath, fs.openSync(ix.datPath, 'r'));
   }
+  const ruTextBmp = patchTextBmp.ru;
 
   const translationsPath = path.join(ruDir, 'se_translations.json');
   const translations = fs.existsSync(translationsPath)
     ? JSON.parse(fs.readFileSync(translationsPath, 'utf-8'))
     : { lines: {}, speakers: {}, cmnd: {}, select: {}, locations: {}, ui: {} };
+  // Spanish has its words in a file of its own, joined to the table the page gets: the speakers', the places'
+  // and the menus' beside the Russian ones, the commands' and choices' (by their English label) under `es`.
+  const esPath = path.join(esDir, 'translations.json');
+  if (fs.existsSync(esPath)) {
+    const es = JSON.parse(fs.readFileSync(esPath, 'utf-8'));
+    for (const kind of ['speakers', 'locations']) {
+      for (const [jp, word] of Object.entries(es[kind] || {})) {
+        translations[kind][jp] = { ...translations[kind][jp], es: word };
+      }
+    }
+    if (es.ui) translations.ui = { ...translations.ui, es: es.ui };
+    translations.es = { cmnd: es.cmnd || {}, select: es.select || {} };
+  }
 
   // Parse all 62 scripts up front (~40ms total)
   const scripts = new Map();
@@ -380,23 +402,24 @@ export function createAssetStore(seDir = SE_DIR, ruDir = RU_DIR, soundDir = soun
   }
 
   /**
-   * A line's picture for lang='en' or lang='ru', black made transparent: the WebP copy's as it is stored, or
-   * the archive's as PNG.
-   * In 'ru' mode: returns authentic 1997 Russian BP2 if present in TEXTBMP.DAT,
+   * A line's picture for lang='en' or a patch's language ('ru', 'es'), black made transparent: the WebP
+   * copy's as it is stored, or the archive's as PNG.
+   * In a patch's language: returns the authentic 1997 BP2 if present in its TEXTBMP.DAT,
    * otherwise falls back to authentic 2006 SE English BP3 (for new 2006 SE scenes!).
    */
   function getSubtitle(lang, id) {
     const key = id.replace(/\.[^.]+$/, '').toLowerCase();
-    const hasRu = ruTextBmp.map.has(key) && !RU_LEFT_IN_JAPANESE.has(key);
-    const effectiveLang = (lang === 'ru' && hasRu) ? 'ru' : 'en';
-    const source = (lang === 'ru' && !hasRu) ? 'en-fallback' : effectiveLang;
+    const patch = PATCH_LANGS.includes(lang) ? patchTextBmp[lang] : null;
+    const hasPatch = !!patch && patch.map.has(key) && !LEFT_IN_JAPANESE[lang].has(key);
+    const effectiveLang = hasPatch ? lang : 'en';
+    const source = (patch && !hasPatch) ? 'en-fallback' : effectiveLang;
     const cacheKey = `sub:${effectiveLang}:${key}`;
     const hit = pngCache.get(cacheKey);
     if (hit) return { ...hit, source };
 
     let decoded = null;
-    if (effectiveLang === 'ru') {
-      const entry = ruTextBmp.map.get(key);
+    if (hasPatch) {
+      const entry = patch.map.get(key);
       if (!entry) return null;
       const buf = readSlice(fds.get(entry.datPath), entry.offset, entry.size);
       decoded = decodeBp2(buf);
@@ -410,9 +433,9 @@ export function createAssetStore(seDir = SE_DIR, ruDir = RU_DIR, soundDir = soun
     let rgba = makeSubtitleRgba(decoded.width, decoded.height, decoded.rgba);
     let height = decoded.height;
     // The 1997 pictures are 28 px high (a few 24 to 36), this game's own 44. The game places a line, and the
-    // faces above it, by the height of its picture, so a Russian line is given the same 44 px, its text in
-    // the middle; otherwise Russian sits lower than English and the faces drop with it.
-    if (effectiveLang === 'ru' && height < LINE_BITMAP_H) {
+    // faces above it, by the height of its picture, so a patch's line is given the same 44 px, its text in
+    // the middle; otherwise Russian and Spanish sit lower than English and the faces drop with them.
+    if (hasPatch && height < LINE_BITMAP_H) {
       const padded = Buffer.alloc(decoded.width * LINE_BITMAP_H * 4);
       rgba.copy(padded, Math.floor((LINE_BITMAP_H - height) / 2) * decoded.width * 4);
       rgba = padded;
@@ -443,6 +466,7 @@ export function createAssetStore(seDir = SE_DIR, ruDir = RU_DIR, soundDir = soun
     fds,
     scripts,
     ruTextBmp,
+    patchTextBmp,
     translations,
     albumCgs,
     findImageEntry,
@@ -575,20 +599,20 @@ function pipeFile(stream, res) {
 }
 
 const CHAPTERS = [
-  { id: 'ava011', label: '0,0', en: 'Prologue — Mysterious Moving Object', ru: 'Пролог — Загадочный объект в небе', ja: 'プロローグ・謎の移動物体', tag: 'story' },
-  { id: 'ava021', label: '', en: 'Chapter 1 — Mana Kirishima Transfers In', ru: 'Глава 1 — Новенькая Мана Кирисима', ja: '第1章・霧島マナ転校', tag: 'story' },
-  { id: 'game01', label: '', en: 'Chapter 2 — First Day at School (Exploration)', ru: 'Глава 2 — Первый день в школе (Исследование)', ja: '第2章・初めての学校（探索）', tag: 'adventure' },
-  { id: 'game02', label: '', en: 'Chapter 3 — Exploring NERV HQ', ru: 'Глава 3 — Исследование штаба NERV', ja: '第3章・ネルフ本部探索', tag: 'adventure' },
-  { id: 'ja001', label: '', en: '2006 SE Bonus — Asuka & Shinji Accidental Date (EN)', ru: 'Бонус 2006 — Случайное свидание Аски и Синдзи (EN)', ja: '特別編・アスカとシンジのお留守番・偶然デート編', tag: 'se' },
-  { id: 'ava025b', label: '', en: 'Chapter 4 — Hakone Date Course Choice', ru: 'Глава 4 — Выбор маршрута свидания в Хаконэ', ja: '第4章・箱根デートコース選択', tag: 'choice' },
-  { id: 'ava026', label: '', en: 'Chapter 5 — Date with Mana', ru: 'Глава 5 — Свидание с Маной', ja: '第5章・マナとのデート', tag: 'story' },
-  { id: 'ja002', label: '', en: '2006 SE Bonus — Mana, Musashi & Keita Military Academy (EN)', ru: 'Бонус 2006 — Военная академия: Мана, Мусаси и Кейта (EN)', ja: '特別編・マナとムサシとケイタの兵学校', tag: 'se' },
-  { id: 'ava036', label: '', en: 'Chapter 6 — Trident Out of Control', ru: 'Глава 6 — «Трайдент» выходит из-под контроля', ja: '第6章・トライデント暴走', tag: 'story' },
-  { id: 'ava039b', label: '何処園公園・ベンチ', en: 'Climax — Final Ending Choice (4 Endings)', ru: 'Кульминация — Выбор финала (4 концовки)', ja: 'クライマックス・エンディング分岐', tag: 'choice' },
-  { id: 'ava041', label: '', en: 'Ending A — Asuka Route ("I Like Asuka")', ru: 'Концовка A — Ветка Аски', ja: 'エンディングA・アスカのことが好きだ', tag: 'ending' },
-  { id: 'ava042', label: '', en: 'Ending B — Mana Route ("Train to Bring Mana Back")', ru: 'Концовка B — Ветка Маны (Поезд)', ja: 'エンディングB・列車でマナを連れ帰る', tag: 'ending' },
-  { id: 'ava043', label: '', en: 'Ending C — Kaji Route ("Talk with Kaji-san")', ru: 'Концовка C — Ветка Кадзи', ja: 'エンディングC・加持さんに逢って相談', tag: 'ending' },
-  { id: 'ja003', label: '', en: 'Ending D (2006 SE New Ending) — Mana & Shinji (EN)', ru: 'Концовка D (новый финал 2006) — Мана и Синдзи (EN)', ja: '特別編新エンディング・霧島マナとシンジ', tag: 'se' },
+  { id: 'ava011', label: '0,0', en: 'Prologue — Mysterious Moving Object', ru: 'Пролог — Загадочный объект в небе', es: 'Prólogo — Un misterioso objeto en movimiento', ja: 'プロローグ・謎の移動物体', tag: 'story' },
+  { id: 'ava021', label: '', en: 'Chapter 1 — Mana Kirishima Transfers In', ru: 'Глава 1 — Новенькая Мана Кирисима', es: 'Capítulo 1 — Llega Mana Kirishima, la alumna nueva', ja: '第1章・霧島マナ転校', tag: 'story' },
+  { id: 'game01', label: '', en: 'Chapter 2 — First Day at School (Exploration)', ru: 'Глава 2 — Первый день в школе (Исследование)', es: 'Capítulo 2 — Primer día en el instituto (Exploración)', ja: '第2章・初めての学校（探索）', tag: 'adventure' },
+  { id: 'game02', label: '', en: 'Chapter 3 — Exploring NERV HQ', ru: 'Глава 3 — Исследование штаба NERV', es: 'Capítulo 3 — Explorando el cuartel de NERV', ja: '第3章・ネルフ本部探索', tag: 'adventure' },
+  { id: 'ja001', label: '', en: '2006 SE Bonus — Asuka & Shinji Accidental Date (EN)', ru: 'Бонус 2006 — Случайное свидание Аски и Синдзи (EN)', es: 'Extra de 2006 — La cita accidental de Asuka y Shinji', ja: '特別編・アスカとシンジのお留守番・偶然デート編', tag: 'se' },
+  { id: 'ava025b', label: '', en: 'Chapter 4 — Hakone Date Course Choice', ru: 'Глава 4 — Выбор маршрута свидания в Хаконэ', es: 'Capítulo 4 — La ruta de la cita en Hakone', ja: '第4章・箱根デートコース選択', tag: 'choice' },
+  { id: 'ava026', label: '', en: 'Chapter 5 — Date with Mana', ru: 'Глава 5 — Свидание с Маной', es: 'Capítulo 5 — La cita con Mana', ja: '第5章・マナとのデート', tag: 'story' },
+  { id: 'ja002', label: '', en: '2006 SE Bonus — Mana, Musashi & Keita Military Academy (EN)', ru: 'Бонус 2006 — Военная академия: Мана, Мусаси и Кейта (EN)', es: 'Extra de 2006 — Mana, Musashi y Keita en la academia militar', ja: '特別編・マナとムサシとケイタの兵学校', tag: 'se' },
+  { id: 'ava036', label: '', en: 'Chapter 6 — Trident Out of Control', ru: 'Глава 6 — «Трайдент» выходит из-под контроля', es: 'Capítulo 6 — El Trident, fuera de control', ja: '第6章・トライデント暴走', tag: 'story' },
+  { id: 'ava039b', label: '何処園公園・ベンチ', en: 'Climax — Final Ending Choice (4 Endings)', ru: 'Кульминация — Выбор финала (4 концовки)', es: 'Clímax — La elección del final', ja: 'クライマックス・エンディング分岐', tag: 'choice' },
+  { id: 'ava041', label: '', en: 'Ending A — Asuka Route ("I Like Asuka")', ru: 'Концовка A — Ветка Аски', es: 'Final A — La ruta de Asuka', ja: 'エンディングA・アスカのことが好きだ', tag: 'ending' },
+  { id: 'ava042', label: '', en: 'Ending B — Mana Route ("Train to Bring Mana Back")', ru: 'Концовка B — Ветка Маны (Поезд)', es: 'Final B — La ruta de Mana (el tren)', ja: 'エンディングB・列車でマナを連れ帰る', tag: 'ending' },
+  { id: 'ava043', label: '', en: 'Ending C — Kaji Route ("Talk with Kaji-san")', ru: 'Концовка C — Ветка Кадзи', es: 'Final C — La ruta de Kaji', ja: 'エンディングC・加持さんに逢って相談', tag: 'ending' },
+  { id: 'ja003', label: '', en: 'Ending D (2006 SE New Ending) — Mana & Shinji (EN)', ru: 'Концовка D (новый финал 2006) — Мана и Синдзи (EN)', es: 'Final D (el final nuevo de 2006) — Mana y Shinji', ja: '特別編新エンディング・霧島マナとシンジ', tag: 'se' },
 ];
 
 /**
@@ -625,6 +649,7 @@ export function siteInfo(store) {
     scriptsCount: store.scripts.size,
     enSubtitlesCount: store.sets.textbmp.list.length,
     ruSubtitlesCount: store.ruTextBmp.map.size,
+    esSubtitlesCount: store.patchTextBmp.es.map.size,
     albumCount: store.albumCgs.length,
     hasOpeningMovie: fs.existsSync(path.join(PUBLIC_DIR, 'movie', 'opening.mp4')),
     chapters: CHAPTERS,
@@ -636,7 +661,7 @@ export function siteInfo(store) {
 export function readLinesText() {
   try {
     const j = JSON.parse(fs.readFileSync(LINES_PATH, 'utf-8'));
-    return { en: j.en || {}, ru: j.ru || {} };
+    return { en: j.en || {}, ru: j.ru || {}, es: j.es || {} };
   } catch {
     return null;
   }
@@ -839,7 +864,7 @@ export function startServer(port = PORT) {
   server.listen(port, '127.0.0.1', () => {
     console.log(`[gos-se-web] Listening at http://127.0.0.1:${port}`);
     console.log(`[gos-se-web] 2006 SE assets: ${store.seDir}`);
-    console.log(`[gos-se-web] Loaded ${store.scripts.size} scripts, ${store.sets.textbmp.list.length} EN bitmaps, ${ruIdList.length} 1997 RU bitmaps, ${store.albumCgs.length} CGs.`);
+    console.log(`[gos-se-web] Loaded ${store.scripts.size} scripts, ${store.sets.textbmp.list.length} EN bitmaps, ${ruIdList.length} 1997 RU bitmaps, ${store.patchTextBmp.es.map.size} 1997 ES bitmaps, ${store.albumCgs.length} CGs.`);
     if (store.sound) console.log(`[gos-se-web] Sound: the converted copy in ${store.sound.dir}.`);
     if (store.webp) console.log(`[gos-se-web] Pictures: the lossless WebP copy in ${store.webp.dir}.`);
     if (store.pictures) console.log(`[gos-se-web] Pictures: the trimmed copy in ${store.pictures.dir}.`);

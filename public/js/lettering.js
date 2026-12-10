@@ -8,7 +8,7 @@
  *   savpnl1           the RETURN button: 戻る on its plate becomes BACK
  *   savpnl3           the date row of a save slot: 年 月 日 become / / and a space
  *
- * In Russian the English of the panels' pictures is lettered too:
+ * In Russian and Spanish the English of the panels' pictures is lettered too:
  *
  *   savpnl1           RETURN over each look of the button, and SAVE, LOAD and VOID on the levers' caps
  *   savpnl2          the SAVE PANEL plate, the IRON MAIDEN plate beside it and RETURN
@@ -66,10 +66,12 @@ const DATE_FONT = `700 19px ${SERIF}`;
 const DATE_CY = 58;
 
 // The plates' engraved names (the pause panel letters its own the same way): their lettering lies in these
-// columns and rows, the row `from` above it is plain, and the new name stands on `base` from `left`.
+// columns and rows, the row `from` above it is plain, and the new name stands on `base` from `left`. The
+// plate's own metal starts at the row `top`: a name with an accent on a capital (ÁLBUM) is made small enough
+// to stay under it.
 const PLATES = {
-  savpnl2: { x0: 30, x1: 302, y0: 25, y1: 58, from: 22, base: 55, capPx: 41, maxW: 266, left: 35, key: 'savePlate' },
-  album1: { x0: 173, x1: 412, y0: 220, y1: 251, from: 219, base: 246, capPx: 41, maxW: 232, left: 177, key: 'albumPlate' },
+  savpnl2: { x0: 30, x1: 302, y0: 25, y1: 58, top: 21, from: 22, base: 55, capPx: 41, maxW: 266, left: 35, key: 'savePlate' },
+  album1: { x0: 173, x1: 412, y0: 220, y1: 251, top: 215, from: 219, base: 246, capPx: 41, maxW: 232, left: 177, key: 'albumPlate' },
 };
 const PLATE_INK = '#6b695b';
 const PLATE_EDGE = 'rgba(252, 251, 228, 0.95)';
@@ -133,7 +135,9 @@ const SYSTEM_LABELS = [
 ];
 
 const NAMES = new Set([...Object.keys(LINES), 'savpnl1', 'savpnl3']);
-const NAMES_RU = new Set(['savpnl2', 'album1', 'cmnd1']);
+// lettered only in the languages whose words name the panels' plates (ui-words.js: Russian, Spanish)
+const NAMES_WHOLE = new Set(['savpnl2', 'album1', 'cmnd1']);
+const lettersPanels = (lang) => !!pictureWords(lang).savePlate;
 
 /** The picture name a picture URL asks for, lower case, or ''. */
 export function pictureName(url) {
@@ -145,7 +149,7 @@ export function pictureName(url) {
 /** True when `name` is a picture this module letters for `lang`. */
 export function letters(name, lang) {
   if (lang === 'ja') return false;
-  return NAMES.has(name) || TITLE_NAMES.has(name) || (lang === 'ru' && NAMES_RU.has(name));
+  return NAMES.has(name) || TITLE_NAMES.has(name) || (NAMES_WHOLE.has(name) && lettersPanels(lang));
 }
 
 /**
@@ -155,7 +159,7 @@ export function letters(name, lang) {
 export async function letter(name, img, lang = 'en') {
   try {
     const words = pictureWords(lang);
-    const ru = lang === 'ru';
+    const ru = lettersPanels(lang);   // the panels' English is lettered too
     let c = null;
     if (TITLE_NAMES.has(name)) c = letterLogo(name, img, lang);
     else if (LINES[name]) c = line({ ...LINES[name], text: words.lines[name] }, img.width, img.height);
@@ -426,7 +430,7 @@ function textMask(text, font, w, h, cx, cy, maxW = Infinity, onBase = false) {
   return out;
 }
 
-// ---------------------------------------------------------------- the Russian panel lettering
+// ---------------------------------------------------------------- the Russian and Spanish panel lettering
 
 /** A plate's engraved name: its old lettering goes, every column taking the colour it has just above. */
 function plate(c, P, text) {
@@ -438,9 +442,11 @@ function plate(c, P, text) {
   g.font = `700 ${P.capPx}px ${SERIF}`;
   g.textAlign = 'left';
   g.textBaseline = 'alphabetic';
-  const k = Math.min(1, P.maxW / g.measureText(text).width);
+  const m = g.measureText(text);
+  const s = Math.min(1, (P.base - P.top) / (m.actualBoundingBoxAscent || 1));
+  const k = Math.min(1, P.maxW / (m.width * s));
   g.translate(P.left, P.base);
-  g.scale(k, 1);
+  g.scale(k * s, s);
   g.fillStyle = PLATE_EDGE;     // the light edge the engraved letters have
   g.fillText(text, 1.2, 1);
   g.fillStyle = PLATE_INK;

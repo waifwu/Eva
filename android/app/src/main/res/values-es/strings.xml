@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Girlfriend of Steel</string>
+    <string name="update_title">Ha salido la versión %1$s</string>
+    <string name="update_text">Tienes la %1$s. Descarga la nueva versión y abre el archivo para instalarla sobre esta. Tus partidas guardadas se conservan.</string>
+    <string name="update_get">Descargar</string>
+    <string name="update_later">Más tarde</string>
+    <string name="save_failed">No se pudo escribir el archivo de partidas</string>
+</resources>

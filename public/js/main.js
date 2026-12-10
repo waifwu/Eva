@@ -8,7 +8,7 @@
  * this page has none, and Exit and full screen are in the pause panel.
  */
 import { AudioEngine } from './audio.js';
-import { panelWords, chapterTag, SAVE_PLACES_RU } from './ui-words.js';
+import { panelWords, chapterTag, SAVE_PLACES_IN } from './ui-words.js';
 import { StageRenderer } from './stage.js';
 import { LINE_BITMAP_H } from './stage-core.js';
 import { ScriptVM } from './vm.js';
@@ -20,6 +20,7 @@ import { wayOn } from './hint.js';
 import { FrontPage } from './front.js';
 import { FONT_KEYS, fontFamily, fontWeight } from './fonts.js';
 import { at } from './site.js';
+import { isPatchLang } from './asset-paths.js';
 import { holdLandscape, keepWholeScreen } from './orientation.js';
 import { setIcon } from './icon.js';
 
@@ -40,7 +41,7 @@ const ALBUM_PAIRS = { c041c1: 'c041c3', cf006: 'cf006w', cf002: 'cf002c3' };
 const QUALITY_CHOICES = { faceScale: 4 };
 
 const state = {
-  lang: 'en', // 'en' | 'ru' | 'ja'
+  lang: 'en', // 'en' | 'ru' | 'es' | 'ja' (LANG_ORDER)
   langChosen: false,     // the player picked the language; until then it is the device's (deviceLanguage)
   timingMode: 'click', // 'sync' | 'click': Click unless the player chose Voice Sync
   showJpSub: false,
@@ -86,7 +87,7 @@ const inGame = () => state.started && !state.ended && !FRONT_SCRIPTS.has(state.s
 
 // A line's picture. They are cached for a day, so the number goes up when the server starts making them
 // differently (2: the grey-strip Russian pictures decode, Russian lines are 44 px high like the game's own;
-// 3: the lines the Russian patch left in Japanese come in English).
+// 3: the lines the Russian patch left in Japanese come in English). Spanish came after both.
 const SUB_PICTURES = 3;
 const subtitleUrl = (id) => `/api/sub/${state.lang}/${encodeURIComponent(id)}?v=${SUB_PICTURES}`;
 
@@ -96,14 +97,18 @@ function applyLayout() {
   stageFrame.classList.toggle('wide', state.wide);
 }
 
-/** The language the device is set to, where the port has it: Russian or Japanese, and English for any other. */
+/** The language the device is set to, where the port has it: Russian, Spanish or Japanese, and English for any other. */
 function deviceLanguage() {
   const first = (typeof navigator !== 'undefined' && ((navigator.languages && navigator.languages[0]) || navigator.language)) || '';
   const tag = String(first).toLowerCase().split('-')[0];
-  return tag === 'ru' || tag === 'ja' ? tag : 'en';
+  return LANG_ORDER.includes(tag) ? tag : 'en';
 }
 
 // ---- Persistence Helpers ----
+// The languages, in the order the L key and the Language setting go through them.
+const LANG_ORDER = ['en', 'ru', 'es', 'ja'];
+const LANG_NAMES = { en: 'English', ru: 'Русский', es: 'Español', ja: '日本語' };
+
 function loadSettings() {
   // The page opens in the device's language until the player picks one; a pick is kept and stays.
   state.lang = deviceLanguage();
@@ -113,7 +118,7 @@ function loadSettings() {
     const s = JSON.parse(raw);
     // Settings kept before the page followed the device always named a language, English unless another
     // was picked: there only Russian and Japanese are known to be picks.
-    if (['en', 'ru', 'ja'].includes(s.lang) && (s.langChosen === true || s.lang !== 'en')) {
+    if (LANG_ORDER.includes(s.lang) && (s.langChosen === true || s.lang !== 'en')) {
       state.lang = s.lang;
       state.langChosen = true;
     }
@@ -416,6 +421,24 @@ const EXTRA_UI_LABELS = {
     ended: 'Игра закрыта. Обновите страницу, чтобы запустить её снова.',
     scriptWait: 'Не удалось загрузить следующую сцену. Повторная попытка…',
   },
+  es: {
+    returnTitle: 'Volver al título', exitGame: 'Salir del juego', resume: 'Reanudar partida', pause: 'Pausa',
+    saveData: 'Partidas guardadas', fullScreen: 'Pantalla completa', layout: 'Vista', layoutWide: 'Ancha', layoutOriginal: 'Original', jpLine: 'Línea en japonés',
+    font: 'Fuente', fontOriginal: 'Original', fontSans: 'Sin serifas', fontSerif: 'Con serifas', fontRounded: 'Redondeada', paceSync: 'Con las voces', paceClick: 'Con clic',
+    on: 'Sí', off: 'No', exportFile: 'Exportar partidas', importFile: 'Importar partidas',
+    exported: 'Archivo de partidas guardado', imported: 'Archivo de partidas leído', badFile: 'No es un archivo de partidas',
+    quickSaved: 'Guardado rápido hecho', notSaved: 'No se pudo guardar: el almacenamiento del navegador está lleno o bloqueado', albumUnlocked: 'Todos los CG desbloqueados', pauseHint: 'Clic derecho / Esc: volver',
+    pauseHintTouch: 'Mantén pulsado: volver', flowHintTouch: 'Toca: ir allí / Mantén pulsado: volver',
+    startNew: 'Nueva partida', startContinue: 'Continuar', notRead: 'Aún sin leer',
+    flowchart: 'Diagrama', flowHint: 'Clic: ir allí / Clic derecho, Esc: volver', stop1: 'PRIMERO', stop2: 'LUEGO', stop3: 'AL FINAL',
+    hint: 'Pista', hintNow: 'AHORA', hintOn: 'la historia continúa', hintStory: 'Aquí no hay nada que elegir: la historia continúa sola.',
+    hintChoice: 'Cualquier respuesta hace avanzar la historia. El diagrama muestra qué cambia cada una.',
+    hintChoiceAhead: 'La historia continúa sola hasta una elección, donde cualquier respuesta sigue adelante.',
+    hintNone: 'No se ha encontrado ningún camino desde aquí.',
+    verbLook: 'MIRAR', verbTalk: 'HABLAR', verbThink: 'PENSAR', verbMove: 'IR', verbSelect: 'ELEGIR',
+    ended: 'El juego se ha cerrado. Recarga la página para iniciarlo de nuevo.',
+    scriptWait: 'No se pudo cargar la siguiente escena. Reintentando…',
+  },
   ja: {
     returnTitle: 'タイトルへ戻る', exitGame: 'ゲーム終了', resume: 'ゲーム再開', pause: 'ポーズ',
     saveData: 'セーブデータ', fullScreen: 'フルスクリーン', layout: 'レイアウト', layoutWide: 'ワイド', layoutOriginal: 'オリジナル', jpLine: '日本語字幕',
@@ -435,8 +458,6 @@ const EXTRA_UI_LABELS = {
     scriptWait: '次のシーンを読み込めませんでした。再試行しています…',
   },
 };
-const LANG_ORDER = ['en', 'ru', 'ja'];
-const LANG_NAMES = { en: 'English', ru: 'Русский', ja: '日本語' };
 // the words of the Font setting's choices (fonts.js)
 const FONT_WORDS = { original: 'fontOriginal', sans: 'fontSans', serif: 'fontSerif', rounded: 'fontRounded' };
 
@@ -454,17 +475,18 @@ function localizeSpeaker(rawJp) {
   return entry[state.lang] || entry.en || clean;
 }
 
-function localizeCmndLabel(labelEn, labelJp) {
+/**
+ * A command's or a choice's label in the language played, by its English one: Russian has its tables at the
+ * top of the translations (`cmnd`, `select`), Spanish under `es`.
+ */
+function localizeLabel(kind, labelEn, labelJp) {
   if (state.lang === 'ja') return labelJp || labelEn;
-  if (state.lang === 'ru') return state.translations?.cmnd?.[labelEn] || labelEn;
-  return labelEn;
+  const table = state.lang === 'ru' ? state.translations?.[kind] : state.translations?.[state.lang]?.[kind];
+  return table?.[labelEn] || labelEn;
 }
 
-function localizeChoiceLabel(labelEn, labelJp) {
-  if (state.lang === 'ja') return labelJp || labelEn;
-  if (state.lang === 'ru') return state.translations?.select?.[labelEn] || labelEn;
-  return labelEn;
-}
+const localizeCmndLabel = (labelEn, labelJp) => localizeLabel('cmnd', labelEn, labelJp);
+const localizeChoiceLabel = (labelEn, labelJp) => localizeLabel('select', labelEn, labelJp);
 
 function showToast(msg, ms = 2000) {
   stageToast.textContent = msg;
@@ -474,9 +496,9 @@ function showToast(msg, ms = 2000) {
 }
 
 // ---- The lines' text ----
-// The English and Russian lines are pictures in the game. Their text, read from those pictures, is asked for
+// The English, Russian and Spanish lines are pictures in the game. Their text, read from those pictures, is asked for
 // once a font other than the original's is picked, and the lines are then lettered in that font.
-let linesText = null;        // { en, ru } once it has come, false if the server has none
+let linesText = null;        // { en, ru, es } once it has come, false if the server has none
 let linesAsked = null;
 
 function needLinesText() {
@@ -493,8 +515,9 @@ function needLinesText() {
 function lineText(dlg) {
   if (!linesText || !dlg) return '';
   const key = String(dlg.id || '').trim().replace(/\.[^.]+$/, '').toLowerCase();
-  // Russian has no lines for the scenes new in 2006; the game shows the English picture there too
-  return (state.lang === 'ru' && linesText.ru[key]) || linesText.en[key] || '';
+  // Russian and Spanish have no lines for the scenes new in 2006, nor for the few lines their patches left in
+  // Japanese; the game shows the English picture there too
+  return (isPatchLang(state.lang) && linesText[state.lang]?.[key]) || linesText.en[key] || '';
 }
 
 function applyFont() {
@@ -517,7 +540,7 @@ function renderCurrentDialogue() {
     stage.showSubtitleText(dlg.jp || '');
     return;
   }
-  // In Russian mode the server falls back to the 2006 English bitmap for scenes the 1997 patch lacks.
+  // In Russian and Spanish the server falls back to the 2006 English bitmap for scenes the 1997 patch lacks.
   const secondary = state.showJpSub && dlg.jp ? dlg.jp : '';
   // a font other than the original's: the line's text in it, the picture only if there is no text
   const text = state.font !== 'original' ? lineText(dlg) : '';
@@ -1061,8 +1084,10 @@ const pauseModel = {
     const blocks = state.flow.blocks || [];
     const lang = state.lang;
     const ru = lang === 'ru';
+    // the 2006 scenes are not played in Russian or Spanish, so neither they nor the way into them are shown
+    const patch = isPatchLang(lang);
     const SE = new Set(['ja001', 'ja002', 'ja003']);
-    const chapters = (state.info?.chapters || []).filter((ch) => !ru || ch.tag !== 'se');
+    const chapters = (state.info?.chapters || []).filter((ch) => !patch || ch.tag !== 'se');
     const branch = branchPlace();
     const vars = vm.vars || {};
     const route = routeOf(vars, blocks);
@@ -1122,7 +1147,7 @@ const pauseModel = {
         })));
       } else {
         const w = b.waits[0];
-        const items = w.items.map((it, i) => ({ it, i })).filter(({ it }) => !(ru && it.ending && SE.has(it.ending)));
+        const items = w.items.map((it, i) => ({ it, i })).filter(({ it }) => !(patch && it.ending && SE.has(it.ending)));
         step.items = items.map(({ it, i }) => ({
           label: localizeChoiceLabel(it.en, it.jp),
           now: route[w.key] === i,
@@ -1180,8 +1205,8 @@ const pauseModel = {
       });
     }
     if (page === 'chapters') {
-      // in Russian the 2006 scenes are not played (they have no Russian lines), so they are not listed
-      const chapters = (state.info?.chapters || []).filter((ch) => state.lang !== 'ru' || ch.tag !== 'se');
+      // in Russian and Spanish the 2006 scenes are not played (they have no lines there), so they are not listed
+      const chapters = (state.info?.chapters || []).filter((ch) => !isPatchLang(state.lang) || ch.tag !== 'se');
       return chapters.map((ch) => {
         if (!chapterReached(ch)) return { label: t('notRead'), disabled: true };
         // "(EN)": the chapter has no Russian lines, which only matters to a Russian reader
@@ -1264,7 +1289,7 @@ function placeName(loc, whole) {
   const i = SAVE_PLACES.findIndex((r) => r[0] === String(loc || '').trim());
   if (i < 0) return String(loc || '');
   if (state.lang === 'ja') return SAVE_PLACES[i][0];
-  const name = (state.lang === 'ru' ? SAVE_PLACES_RU : SAVE_PLACES_EN)[i] || SAVE_PLACES_EN[i];
+  const name = (SAVE_PLACES_IN[state.lang] || SAVE_PLACES_EN)[i] || SAVE_PLACES_EN[i];
   return whole ? name : name.split(/\s{2,}/).pop();
 }
 

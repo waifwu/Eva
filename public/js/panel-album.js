@@ -466,7 +466,7 @@ export class AlbumPanel {
   }
 
   /**
-   * The language changed: the mouse-wheel hint and the panel's picture (its plates are lettered in Russian)
+   * The language changed: the mouse-wheel hint and the panel's picture (its plates are lettered in Russian and Spanish)
    * come again, and the captions are written anew.
    */
   relang() {

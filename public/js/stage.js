@@ -604,7 +604,7 @@ export class StageRenderer extends StageCore {
 
   /**
    * A line drawn as text where its picture would be: the Japanese script text, and with a font other than the
-   * original's the English and Russian lines as well.
+   * original's the English, Russian and Spanish lines as well.
    */
   showSubtitleText(main, secondary = '') {
     this._subToken++;

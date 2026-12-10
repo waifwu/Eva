@@ -616,6 +616,8 @@ html, body {
 
 .front-play > .front-go { grid-column: 2; grid-row: 1 / span 2; }
 .front-play > .front-credits { grid-column: 1; grid-row: 2; margin-top: 0; }
+.front-play > .front-credits > .front-sect:first-child { margin-top: 0; }
+.front-credits > .front-sect + .front-sect { margin-top: 26px; }
 
 /* the translation's credit: each site's name on a plate, a link to it */
 .front-credit-links { display: flex; flex-wrap: wrap; gap: 10px; }

@@ -1,6 +1,6 @@
 # Neon Genesis Evangelion: Girlfriend of Steel — Special Edition (Web Port)
 
-A zero-dependency browser port of **Neon Genesis Evangelion: Girlfriend of Steel Special Edition (2006)** with live **English (2006 SE)**, **Russian (1997 patch bitmaps; the scenes new in the 2006 SE are skipped)**, and **Japanese (original script text)** switching.
+A zero-dependency browser port of **Neon Genesis Evangelion: Girlfriend of Steel Special Edition (2006)** with live **English (2006 SE)**, **Russian** and **Spanish (fan-patch bitmaps made for the 1997 game; the scenes new in the 2006 SE are skipped)**, and **Japanese (original script text)** switching.
 
 | Where | What |
 | --- | --- |
@@ -31,7 +31,7 @@ The page opens on three tabs:
 
 `#about`, `#download` and `#play` at the end of the address open a tab directly.
 
-The page, and the apps with it, opens in Russian or Japanese on a device set to that language and in English on any other; a language picked on the page is kept from then on.
+The page, and the apps with it, opens in Russian, Spanish or Japanese on a device set to that language and in English on any other; a language picked on the page is kept from then on.
 
 Saves and settings are kept in the browser; the Pause Panel exports saves to a file and imports them again, to move them to another browser.
 
@@ -48,7 +48,7 @@ Saves and settings are kept in the browser; the Pause Panel exports saves to a f
 | Wheel | Scroll a list; on an album picture, zoom in and out about the pointer |
 | Middle button | On an album picture, the whole picture again |
 | `Alt`+`Enter` | Toggle full screen |
-| `L` | Cycle subtitle & UI language live (`EN` → `RU` → `日本語`) |
+| `L` | Cycle subtitle & UI language live (`EN` → `RU` → `ES` → `日本語`) |
 
 The Pause Panel is there in the game only: on the title screen, its settings and album, and on the save panel, `Esc` goes back like a right click.
 
@@ -284,9 +284,9 @@ Port extras live in the Pause Panel, drawn on the game canvas from the save pane
 A browser lets a page make sound only after a click, so instead of starting by itself as the original does, the page opens on three tabs, About, Download (not in the apps) and Play, and `Start` on Play is that click ([public/js/front.js](public/js/front.js)).
 
 - **Look.** It is dressed as the title screen (its own ground, lettering and copyright line, read from the game's files; the tabs and `Start` are the title menu's boxes with the port's orange light, and `Start` flashes as the title's buttons do) over the Pause Panel's screen (honeycomb, warning-stripe head, capitals, orange line work).
-- **Text.** Its text is set in a plain sans-serif face (Tahoma, Verdana), headings and plates included, which reads more easily than the panel's serif; only the stand-in for the logo, when the logo picture is missing, keeps the serif. It is page text, in English, Russian and Japanese: it wraps, scrolls, the GitHub link works and the tabs, language choice and `Start` work from the keyboard.
+- **Text.** Its text is set in a plain sans-serif face (Tahoma, Verdana), headings and plates included, which reads more easily than the panel's serif; only the stand-in for the logo, when the logo picture is missing, keeps the serif. It is page text, in English, Russian, Spanish and Japanese: it wraps, scrolls, the GitHub link works and the tabs, language choice and `Start` work from the keyboard.
 - **About** shows the Flowchart, the Hint page and the wide layout with a picture each, taken from the port in Chapters 1 and 2 ([public/img](public/img)).
-- **Credits.** About and Play name the two sites the Russian translation comes from, [Living FLCL](https://livingflcl.evanotend.com/games/girlfriend-of-steel.html#totop) and [Evangelion Not End](https://evanotend.com/), each a link.
+- **Credits.** About and Play name the two sites the Russian translation comes from, [Living FLCL](https://livingflcl.evanotend.com/games/girlfriend-of-steel.html#totop) and [Evangelion Not End](https://evanotend.com/), each a link, and the makers of the Spanish translation as its own first lines name them: Fansubs of Steel (Masterjuantex from EclipseZeta's English, edited and rebuilt by roxfan).
 - **Kept.** The language picked there is the game's, and once the game has been started from Play, the page opens on Play next time.
 
 ### Chapter/Ending Jump
@@ -343,8 +343,8 @@ System Settings → Visual Settings, or Pause Panel → Settings → `Font`: `Or
 - **`Original`** keeps the game's lettering, its line pictures and its gothic face.
 - **The others** letter the story's text in a face the computer already has (nothing is downloaded): the line, the Japanese line under it, the choice windows and the log.
 - **Placing.** A line is set where its picture would be, at the size the pictures' letters are, broken into one or two rows between words as the pictures are, so the faces above it stay where they were; a choice too long for its window at that size is set smaller so the window stays inside the game window.
-- **Rounded** is Arial Rounded, which comes in bold only and has no Cyrillic, so its English and Russian are set bold throughout (the Cyrillic from a plain sans face).
-- **Where the text comes from.** English and Russian lines are pictures in the game, so their text comes from [data/lines.json](data/lines.json) (served at `/api/lines`): 3,327 English and 2,807 Russian lines read from those pictures by OCR, so a few small slips may remain, mostly in Russian. A line it does not have is shown as its picture.
+- **Rounded** is Arial Rounded, which comes in bold only and has no Cyrillic, so its English, Russian and Spanish are set bold throughout (the Cyrillic from a plain sans face).
+- **Where the text comes from.** English, Russian and Spanish lines are pictures in the game, so their text comes from [data/lines.json](data/lines.json) (served at `/api/lines`): 3,327 English, 2,807 Russian and 2,886 Spanish lines read from those pictures by OCR, so a few small slips may remain, mostly in Russian. A line it does not have is shown as its picture.
 
 The panels, the title and the settings menus keep the game's look.
 
@@ -356,9 +356,9 @@ Sound goes through the Web Audio API so it stays clean in a browser: a sound tha
 
 Everything here is drawn over the original pictures at run time; Japanese keeps the original's pictures untouched ([public/js/ui-words.js](public/js/ui-words.js), [public/js/lettering.js](public/js/lettering.js)).
 
-**In English and Russian**, the game's own lettering that is part of its pictures is redrawn in the reader's language in the same colours: the lines under the title and settings menus, the album's two hints, the save slots' place names and date, and BACK on the RETURN button; the settings lists' fixed items (戻る, 大/中/小/極小) are translated too.
+**In English, Russian and Spanish**, the game's own lettering that is part of its pictures is redrawn in the reader's language in the same colours: the lines under the title and settings menus, the album's two hints, the save slots' place names and date, and BACK on the RETURN button; the settings lists' fixed items (戻る, 大/中/小/極小) are translated too.
 
-**In Russian** the English of the menus and panels is translated as well:
+**In Russian and Spanish** the English of the menus and panels is translated as well (the small IRON MAIDEN / SPECIAL EDITION plates stay English in Spanish):
 
 - the title and settings menu buttons,
 - the Save and Album panels' plates,
@@ -366,9 +366,9 @@ Everything here is drawn over the original pictures at run time; Japanese keeps 
 - RETURN and DATE OF THE REAL WORLD,
 - the album's "Animation" captions,
 - the Pause Panel's plate, tab, lamp keys and chapter tags,
-- and the exploration menu: смотреть, идти, говорить and думать under the buttons' Japanese (the hint's words for them) in a typewriter face like the original's look, move, talk and think, idle, lit and pressed, and СИСТЕМА, ДИСК, ПАМЯТЬ and СБРОС on its SYSTEM panel.
+- and the exploration menu: смотреть, идти, говорить and думать under the buttons' Japanese (the hint's words for them) in a typewriter face like the original's look, move, talk and think, idle, lit and pressed, and СИСТЕМА, ДИСК, ПАМЯТЬ and СБРОС on its SYSTEM panel; in Spanish mirar, ir, hablar and pensar, and SISTEMA, DISCO, MEMORIA and REINICIO.
 
-**The title logo** (新世紀エヴァンゲリオン 鋼鉄のガールフレンド 特別編) is lettered anew in the reader's language, on the title screen and on the start page: NEON GENESIS EVANGELION / GIRLFRIEND OF STEEL / SPECIAL EDITION, and in Russian ЕВАНГЕЛИОН НОВОГО ПОКОЛЕНИЯ / СТАЛЬНАЯ ПОДРУЖКА / ОСОБОЕ ИЗДАНИЕ under the logo's own NEON GENESIS EVANGELION line. It is set in a bold serif face the computer has, white with the logo's grey edge and black outline, the edition in white with the gold glow of 特別編, on pictures of the logo's size, so the title screen moves and zooms it as the original ([public/js/title-logo.js](public/js/title-logo.js)). The opening movie's logo is part of the film and stays as it is.
+**The title logo** (新世紀エヴァンゲリオン 鋼鉄のガールフレンド 特別編) is lettered anew in the reader's language, on the title screen and on the start page: NEON GENESIS EVANGELION / GIRLFRIEND OF STEEL / SPECIAL EDITION, and in Russian ЕВАНГЕЛИОН НОВОГО ПОКОЛЕНИЯ / СТАЛЬНАЯ ПОДРУЖКА / ОСОБОЕ ИЗДАНИЕ under the logo's own NEON GENESIS EVANGELION line; Spanish shows the English logo, as the Spanish patch itself calls the game Girlfriend of Steel. It is set in a bold serif face the computer has, white with the logo's grey edge and black outline, the edition in white with the gold glow of 特別編, on pictures of the logo's size, so the title screen moves and zooms it as the original ([public/js/title-logo.js](public/js/title-logo.js)). The opening movie's logo is part of the film and stays as it is.
 
 In full screen the original's strip at the top of the picture (quit, back to a window) is left out: both are in the Pause Panel.
 
@@ -415,14 +415,15 @@ Direct archive streaming & on-the-fly decoding ([server/decoders.mjs](server/dec
 - `BP3` 24-bit (`0x88888888`) and 32-bit RGBA (`0x88888899`) images (`eve1024`, `eve2048`, `event`, `face1024`, `bg02`, `frame`, `stafroll`, `textbmp`)
 - `DFS1` / `DFS0` `.ZDF` multi-frame animations (`film1024`, `film2048`, `event`)
 - pictures are sent as PNG, or as they are stored once converted to WebP ([scripts/convert-pictures.mjs](scripts/convert-pictures.mjs)); AND masks are laid over them in the page ([public/js/and-mask.js](public/js/and-mask.js))
-- 1997 Russian patch `.BP2` subtitle bitmaps (`data/ru/TEXTBMP.DAT` + `data/ru/TEXTBMP.TXT`, 2,897 entries)
+- Russian and Spanish fan-patch `.BP2` subtitle bitmaps for the 1997 game (`data/ru/` and `data/es/`, each `TEXTBMP.DAT` + `TEXTBMP.TXT`, 2,897 entries)
 - HTTP `206 Partial Content` WAV streaming directly from `music.bin`, `se.bin`, and `voice.bin`
 - H.264/AAC opening movie (`public/movie/opening.mp4`)
 
-### Languages (`EN` / `RU` / `日本語`)
+### Languages (`EN` / `RU` / `ES` / `日本語`)
 
 - **EN**: Official 2006 Special Edition subtitle bitmaps (`textbmp.lb5`, 3,424 entries).
 - **RU**: Authentic 1997 Russian patch subtitle bitmaps for all 2,821 shared dialogue occurrences (`RU · 1997 Patch`), while the scenes new in the 2006 Special Edition, which it has no lines for (`ja001`, `ja002`, `ja003`: 518 lines, and the 2 in `ava039b` that lead into `ja003`), are skipped: a load of one goes on to the scene it leads to, and a choice into one is not offered.
+- **ES**: The Spanish fan patch's subtitle bitmaps (Fansubs of Steel) for the same 2,821 occurrences, with the same scenes skipped; its menu and choice words are the patch's own, the panels' and the start page's are the port's ([data/es/translations.json](data/es/translations.json)).
 - **日本語**: Original decrypted 2006 SE script text directly from `text.lb5`.
 
 ### Engine

@@ -1,5 +1,6 @@
 /**
- * The title logo in English and Russian: the port's addition, not the original's.
+ * The title logo in English and Russian: the port's addition, not the original's. Spanish shows the English
+ * one, since the Spanish translation keeps the game's English name.
  *
  * The logo is two pictures. BG02tl01 (889 x 256) holds a small NEON GENESIS EVANGELION, 新世紀エヴァンゲリオン
  * under it and 鋼鉄のガールフレンド (with the reading of 鋼鉄 over it) in large letters; BG02tl02 (278 x 95) holds
@@ -38,9 +39,12 @@ const EDITION = { x0: 22, x1: 256, y0: 16, y1: 83, gap: 6 };
 const MIN_SQUEEZE = 0.5;
 
 export const TITLE_NAMES = new Set(['bg02tl01', 'bg02tl02']);
+// the languages that show another's logo
+const LOGO_OF = { es: 'en' };
 
 /** The logo picture `name` lettered in `lang` on a canvas of the picture's size; null when there is none. */
-export function letterLogo(name, img, lang) {
+export function letterLogo(name, img, shown) {
+  const lang = LOGO_OF[shown] || shown;
   const words = WORDS[lang];
   if (!words) return null;
   const c = document.createElement('canvas');

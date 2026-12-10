@@ -1,8 +1,8 @@
 /**
  * The words of the game's own menus and panels in each language: the labels the scripts give the title and
  * settings rows, the lettering in the panels' pictures and the port's own panel words. English is what the
- * 2006 edition shows (in Japanese too, where its pictures and scripts are lettered in English); Russian is
- * the port's. A word with no entry for a language is shown as the game has it.
+ * 2006 edition shows (in Japanese too, where its pictures and scripts are lettered in English); Russian and
+ * Spanish are the port's. A word with no entry for a language is shown as the game has it.
  */
 
 /**
@@ -18,6 +18,14 @@ const MENU = {
     Voice: 'Голоса', Music: 'Музыка', 'Sound Effects': 'Эффекты',
     Font: 'Шрифт', 'Full Screen': 'Полный экран', 'Dialogue Pacing': 'Темп диалогов', Layout: 'Вид',
     '戻る': 'Назад', '大': 'Крупные', '中': 'Средние', '小': 'Мелкие', '極小': 'Очень мелкие',
+  },
+  es: {
+    Start: 'Empezar', Load: 'Cargar', 'System Settings': 'Ajustes', Album: 'Álbum', Exit: 'Salir',
+    'Face Size': 'Tamaño de las caras', Return: 'Volver',
+    Volume: 'Volumen', Language: 'Idioma', 'Visual Settings': 'Gráficos', 'Game Settings': 'Juego',
+    Voice: 'Voces', Music: 'Música', 'Sound Effects': 'Efectos',
+    Font: 'Fuente', 'Full Screen': 'Pantalla completa', 'Dialogue Pacing': 'Ritmo de diálogos', Layout: 'Vista',
+    '戻る': 'Volver', '大': 'Grandes', '中': 'Medianas', '小': 'Pequeñas', '極小': 'Muy pequeñas',
   },
 };
 
@@ -45,6 +53,12 @@ const PANEL = {
     lamps: ['ПРОПУСК', 'Б.СОХР.', 'Б.ЗАГР.', 'ПОДСКАЗКА'], keys: ['ПРОП.', 'СОХР.', 'ЗАГР.', 'ПОДСК.'],
     animation: 'Анимация',
   },
+  // the edition plate keeps the game's English name, as the Spanish translation and the logo do
+  es: {
+    pausePlate: 'PAUSA', pauseTab: 'PAUSA', suspended: 'JUEGO EN PAUSA', edition: 'IRON MAIDEN  SPECIAL EDITION',
+    lamps: ['SALTAR', 'G.RÁPIDO', 'C.RÁPIDA', 'PISTA'], keys: ['SALTAR', 'GUARD.', 'CARGAR', 'PISTA'],
+    animation: 'Animación',
+  },
 };
 
 export function panelWords(lang) {
@@ -55,6 +69,7 @@ export function panelWords(lang) {
 const TAGS = {
   en: { story: 'STORY', adventure: 'ADVENTURE', choice: 'CHOICE', ending: 'ENDING', se: '2006 SE' },
   ru: { story: 'СЮЖЕТ', adventure: 'ПОИСК', choice: 'ВЫБОР', ending: 'КОНЦОВКА', se: 'БОНУС' },
+  es: { story: 'HISTORIA', adventure: 'EXPLORACIÓN', choice: 'ELECCIÓN', ending: 'FINAL', se: 'EXTRA' },
 };
 
 export function chapterTag(tag, lang) {
@@ -128,6 +143,75 @@ export const SAVE_PLACES_RU = [
   'Перерыв',
 ];
 
+/** The same in Spanish, with the patch's own names for the places its menus name. */
+const SCHOOL_ES = 'Instituto n.º 1';
+const KABUKI_ES = 'Shin-Kabukicho';
+const HOSPITAL_ES = 'Hospital de las JSSDF';
+const NERV_ES = 'Cuartel de NERV';
+export const SAVE_PLACES_ES = [
+  `${SCHOOL_ES}  Zapatero`,
+  `${SCHOOL_ES}  Pasillo`,
+  `${SCHOOL_ES}  Tras la pista de tenis`,
+  `${SCHOOL_ES}  Economía doméstica`,
+  `${SCHOOL_ES}  Azotea`,
+  `${SCHOOL_ES}  Biblioteca`,
+  `${SCHOOL_ES}  Clase`,
+  `${KABUKI_ES}  1-chome 1`,
+  `${KABUKI_ES}  1-chome 2`,
+  `${KABUKI_ES}  1-chome 4`,
+  `${KABUKI_ES}  2-chome 2`,
+  `${KABUKI_ES}  2-chome 3`,
+  `${KABUKI_ES}  3-chome 2`,
+  `${KABUKI_ES}  3-chome 3`,
+  `${KABUKI_ES}  4-chome 3`,
+  `${KABUKI_ES}  5-chome 1`,
+  `${KABUKI_ES}  5-chome 3`,
+  `${KABUKI_ES}  5-chome 4`,
+  `${KABUKI_ES}  6-chome 2`,
+  `${KABUKI_ES}  6-chome 3`,
+  `${KABUKI_ES}  Acera junto al paso elevado`,
+  `${KABUKI_ES}  Café Renoir`,
+  `${HOSPITAL_ES}  Entrada`,
+  `${HOSPITAL_ES}  Vestíbulo`,
+  `${HOSPITAL_ES}  Pasillo`,
+  `${HOSPITAL_ES}  Servicios`,
+  `${HOSPITAL_ES}  Azotea`,
+  `${HOSPITAL_ES}  UCI`,
+  `${HOSPITAL_ES}  UCI`,
+  `${NERV_ES}  Puertas de Geo-Front`,
+  `${NERV_ES}  Pasaje A-1`,
+  `${NERV_ES}  Pasaje B-1`,
+  `${NERV_ES}  Pasaje B-2`,
+  `${NERV_ES}  Sección D-5`,
+  `${NERV_ES}  Elevador E-1 (bajada)`,
+  `${NERV_ES}  Elevador E-1 (subida)`,
+  `${NERV_ES}  Pasaje C-1 (ida)`,
+  `${NERV_ES}  Pasaje C-1 (vuelta)`,
+  `${NERV_ES}  Ascensor L-1`,
+  `${NERV_ES}  Pasaje C-2 (ida)`,
+  `${NERV_ES}  Pasaje C-2 (vuelta)`,
+  `${NERV_ES}  Huerto de sandías de Kaji`,
+  `${NERV_ES}  Ascensor V-1`,
+  `${NERV_ES}  Ascensor L-2`,
+  `${NERV_ES}  Vestuario hombres`,
+  `${NERV_ES}  Máquina expendedora`,
+  `${NERV_ES}  Ascensor L-3`,
+  `${NERV_ES}  Sala de operaciones`,
+  `${NERV_ES}  Pasaje G-4 (ida)`,
+  `${NERV_ES}  Pasaje G-4 (vuelta)`,
+  `${NERV_ES}  Laboratorio de la Dra. Akagi`,
+  `${NERV_ES}  Ascensor L-4`,
+  `${NERV_ES}  Cabina Unidad 00`,
+  `${NERV_ES}  Cabina Unidad 01`,
+  `${NERV_ES}  Cabina Unidad 02`,
+  `${NERV_ES}  Sala de espera`,
+  'Mapa sobre la mesa',
+  'Descanso',
+];
+
+/** The port's place names by language, where it has them: any other language shows the English ones. */
+export const SAVE_PLACES_IN = { ru: SAVE_PLACES_RU, es: SAVE_PLACES_ES };
+
 /** The pictures' lettering, as lettering.js draws it over them. */
 const PICTURE = {
   en: {
@@ -159,6 +243,23 @@ const PICTURE = {
     // and the SYSTEM panel beside them
     system: { system: 'СИСТЕМА', disk: 'ДИСК', memory: 'ПАМЯТЬ', reset: 'СБРОС' },
   },
+  // as Russian, but for the small edition plates: they keep the game's English name (no `edition` here)
+  es: {
+    lines: {
+      bg02m01: 'Elige un botón y haz clic en él',
+      bg02m02: 'Elige el ajuste que quieras cambiar y haz clic en él',
+      bg02m03: 'Otra vez, a cámara lenta',
+      msg0001: 'Gira la rueda del ratón para acercar y alejar la imagen',
+    },
+    back: 'ATRÁS',
+    savePlate: 'PARTIDAS',
+    albumPlate: 'ÁLBUM',
+    ret: 'VOLVER',
+    date: 'FECHA DEL MUNDO REAL',
+    levers: ['GUARD.', 'CARGAR', 'BORRAR'],
+    verbs: ['mirar', 'ir', 'hablar', 'pensar'],
+    system: { system: 'SISTEMA', disk: 'DISCO', memory: 'MEMORIA', reset: 'REINICIO' },
+  },
 };
 
 export function pictureWords(lang) {
@@ -172,6 +273,7 @@ export function pictureWords(lang) {
 const FINGER_HINT = {
   en: 'Pinch to zoom the picture in and out, drag to move it',
   ru: 'Два пальца приближают и отдаляют картинку, один двигает её',
+  es: 'Pellizca para acercar y alejar la imagen, arrastra para moverla',
   ja: '2本の指で画像を拡大・縮小、1本の指で移動できます',
 };
 

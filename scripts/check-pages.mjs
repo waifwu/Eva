@@ -105,10 +105,14 @@ for (const n of names) {
   }
 }
 
-// lines: every English one and every Russian one, in both languages, and one that is not there
-const lineIds = new Set([...store.sets.textbmp.list.map((e) => e.stem), ...store.ruTextBmp.map.keys(), 'nosuchline']);
+// lines: every English one and every Russian and Spanish one, in every language, and one that is not there
+const lineIds = new Set([
+  ...store.sets.textbmp.list.map((e) => e.stem),
+  ...Object.values(store.patchTextBmp).flatMap((ix) => [...ix.map.keys()]),
+  'nosuchline',
+]);
 for (const id of lineIds) {
-  for (const lang of ['en', 'ru', 'ja']) {
+  for (const lang of ['en', 'ru', 'es', 'ja']) {
     const sub = store.getSubtitle(lang, id);
     expect(`/api/sub/${lang}/${encodeURIComponent(id)}`, sub && (() => sub.data));
   }

@@ -31,6 +31,13 @@ export function soundOrder(arc) {
   return arc ? [arc, 'voice', 'se', 'music'] : ['voice', 'se', 'music'];
 }
 
+/**
+ * The languages whose lines are a fan translation of the 1997 edition (its line pictures, data/<language>).
+ * Neither has lines for the scenes the 2006 edition added, so the story goes round those in them.
+ */
+export const PATCH_LANGS = ['ru', 'es'];
+export const isPatchLang = (lang) => PATCH_LANGS.includes(lang);
+
 /** A name as the lookups take it: lower case, without its extension. */
 export const stemOf = (name) => String(name ?? '').trim().replace(/\.[^.]+$/, '').toLowerCase();
 
@@ -44,14 +51,15 @@ export function readSite(json) {
   }
   const sounds = {};
   for (const [arc, s] of Object.entries(json.sounds || {})) sounds[arc] = { ext: s.ext, stems: new Set(s.stems || []) };
-  const lines = { ext: json.lines?.ext || 'webp', en: new Set(json.lines?.en || []), ru: new Set(json.lines?.ru || []) };
+  const lines = { ext: json.lines?.ext || 'webp', en: new Set(json.lines?.en || []) };
+  for (const lang of PATCH_LANGS) lines[lang] = new Set(json.lines?.[lang] || []);
   return { sets, sounds, lines };
 }
 
 /**
  * Where a static copy (`site`, its site.json as readSite gives it) has what the server would answer at `url`, an /api/... address
  * as the page makes it; other addresses are left as they are. Pictures are at /g/<set>/<name>.<ext>, a
- * film's frames at /g/<set>/<name>/<n>.<ext> with its meta.json, the lines at /g/textbmp and /g/ru, the
+ * film's frames at /g/<set>/<name>/<n>.<ext> with its meta.json, the lines at /g/textbmp, /g/ru and /g/es, the
  * sound at /s/<archive>/<name>.<ext>, the scripts and the page's data at /data.
  */
 export function staticPath(url, site) {
@@ -98,10 +106,10 @@ export function staticPath(url, site) {
       return MISSING;
     }
     case 'sub': {
-      // a line the 1997 Russian translation has is its picture; any other is the English one
+      // a line a 1997 translation (Russian, Spanish) has is its picture; any other is the English one
       const [lang, ...id] = rest;
       const stem = stemOf(id.join('/'));
-      if (lang === 'ru' && site.lines.ru.has(stem)) return `/g/ru/${stem}.png`;
+      if (isPatchLang(lang) && site.lines[lang].has(stem)) return `/g/${lang}/${stem}.png`;
       return site.lines.en.has(stem) ? `/g/textbmp/${stem}.${site.lines.ext}` : MISSING;
     }
     case 'audio': {

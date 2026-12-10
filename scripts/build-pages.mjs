@@ -16,7 +16,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readSlice } from '../server/decoders.mjs';
 import { createAssetStore, readLinesText, SE_DIR, siteInfo, WEBP_SETS } from '../server/server.mjs';
-import { stemOf } from '../public/js/asset-paths.js';
+import { stemOf, PATCH_LANGS } from '../public/js/asset-paths.js';
 import { withPreloads } from './page-preloads.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -152,7 +152,7 @@ function main() {
   }
 
   // the pictures and films of every set, as the WebP copy holds them
-  const site = { version: 1, sets: {}, lines: { ext: 'webp', en: [], ru: [] }, sounds: {} };
+  const site = { version: 1, sets: {}, lines: { ext: 'webp', en: [], ...Object.fromEntries(PATCH_LANGS.map((l) => [l, []])) }, sounds: {} };
   const read = (e, [offset, size] = [e.offset, e.size]) => readSlice(store.fds.get(e.file), offset, size);
   for (const [arc, set] of Object.entries(store.sets)) {
     if (arc === 'text' || arc === 'textbmp') continue;
@@ -174,7 +174,8 @@ function main() {
     site.sets[arc] = s;
   }
 
-  // the lines: the game's own English pictures, and the 1997 Russian ones where the translation has the line
+  // the lines: the game's own English pictures, and the 1997 Russian and Spanish ones where the translation
+  // has the line
   for (const e of store.sets.textbmp.list) {
     const stem = stemOf(e.name);
     if (!safe('textbmp', stem)) continue;
@@ -183,13 +184,15 @@ function main() {
     o.write(`g/textbmp/${stem}.${site.lines.ext}`, sub.data);
     site.lines.en.push(stem);
   }
-  for (const id of store.ruTextBmp.map.keys()) {
-    const stem = stemOf(id);
-    if (!safe('ru', stem)) continue;
-    const sub = store.getSubtitle('ru', stem);
-    if (!sub || sub.source !== 'ru') continue;
-    o.write(`g/ru/${stem}.png`, sub.data);
-    site.lines.ru.push(stem);
+  for (const lang of PATCH_LANGS) {
+    for (const id of store.patchTextBmp[lang].map.keys()) {
+      const stem = stemOf(id);
+      if (!safe(lang, stem)) continue;
+      const sub = store.getSubtitle(lang, stem);
+      if (!sub || sub.source !== lang) continue;
+      o.write(`g/${lang}/${stem}.png`, sub.data);
+      site.lines[lang].push(stem);
+    }
   }
 
   // the sound, as converted

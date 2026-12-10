@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createAssetStore } from '../server/server.mjs';
+import { createAssetStore, readLinesText } from '../server/server.mjs';
 import { normalizeLabel } from '../server/script-parser.mjs';
 import { buildChoices, FLOW_CHOICES } from '../public/js/flow.js';
 import { wayOn } from '../public/js/hint.js';
@@ -73,6 +73,39 @@ const subRuShared = store.getSubtitle('ru', 'g01001');
 assert(subRuShared && subRuShared.source === 'ru');
 sent(subRuShared, 'RU line g01001');
 
+// Spanish (the 1997 patch's BP2 too): a shared line is its own, a 2006 line and one the patch left in Japanese
+// come in English
+const subEsShared = store.getSubtitle('es', 'g01001');
+assert(subEsShared && subEsShared.source === 'es' && subEsShared.height === 44, 'ES line g01001');
+sent(subEsShared, 'ES line g01001');
+assert.notDeepEqual(subEsShared.data, subRuShared.data, 'The Spanish line g01001 must not be the Russian one');
+for (const id of ['ja0100', 'a223059']) {
+  const sub = store.getSubtitle('es', id);
+  assert(sub && sub.source === 'en-fallback', `The line ${id} must fall back to EN in Spanish`);
+}
+// Every line shown as a Spanish picture has its text too: with a font other than the original's, a line with
+// no text in its language is lettered in English (main.js, lineText), which must only be the lines that
+// are English pictures as well.
+{
+  const text = readLinesText();
+  assert(text, 'data/lines.json');
+  for (const id of store.patchTextBmp.es.map.keys()) {
+    const own = store.getSubtitle('es', id).source === 'es';
+    assert.equal(!!text.es[id], own, `The Spanish line ${id}: ${own ? 'a picture with no text' : 'text for a line shown in English'}`);
+  }
+}
+// The Spanish words: a table for every command and choice label the Russian one has
+for (const kind of ['cmnd', 'select']) {
+  for (const label of Object.keys(store.translations[kind])) {
+    assert(store.translations.es?.[kind]?.[label], `No Spanish ${kind} label for "${label}"`);
+  }
+}
+for (const [jp, word] of Object.entries(store.translations.speakers)) assert(word.es, `No Spanish name for the speaker ${jp}`);
+for (const key of Object.keys(store.translations.ui.ru)) {
+  if (/^ruBitmap/.test(key)) continue;   // words about the Russian pictures alone
+  assert(store.translations.ui.es?.[key], `No Spanish menu word for "${key}"`);
+}
+
 const subRuNewSe = store.getSubtitle('ru', 'ja0100');
 assert(subRuNewSe && subRuNewSe.source === 'en-fallback', 'New 2006 SE scene line ja0100 must fall back to EN bitmap!');
 sent(subRuNewSe, 'line ja0100');
@@ -81,6 +114,7 @@ sent(subRuNewSe, 'line ja0100');
 const saveload = store.scripts.get('saveload');
 let totalDialogue = 0;
 let ruMatched = 0;
+let esMatched = 0;
 let seFallback = 0;
 let missingAssets = 0;
 let missingLabels = 0;
@@ -102,6 +136,7 @@ for (const [stem, sc] of store.scripts.entries()) {
     if (ins.op === 'dialogue') {
       totalDialogue++;
       assert(store.sets.textbmp.map.has(ins.id), `Missing EN textbmp for ${stem}:${ins.lineNo} $${ins.id}`);
+      if (store.patchTextBmp.es.map.has(ins.id)) esMatched++;
       if (store.ruTextBmp.map.has(ins.id)) ruMatched++;
       else seFallback++;
     } else if (ins.op === 'goto' || ins.op === 'call' || ins.op === 'OnKeyJump') {
@@ -138,7 +173,7 @@ for (const [stem, sc] of store.scripts.entries()) {
   }
 }
 
-console.log(`Verified ${totalDialogue} dialogue occurrences: ${ruMatched} use 1997 RU bitmaps, ${seFallback} new 2006 SE lines stay in EN.`);
+console.log(`Verified ${totalDialogue} dialogue occurrences: ${ruMatched} use 1997 RU bitmaps, ${esMatched} 1997 ES bitmaps, ${seFallback} new 2006 SE lines stay in EN.`);
 console.log(`Missing labels: ${missingLabels}, Missing assets: ${missingAssets}`);
 assert.equal(missingLabels, 0, 'Found unresolved labels!');
 assert.equal(missingAssets, 0, 'Found unresolved assets!');

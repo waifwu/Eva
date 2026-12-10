@@ -29,25 +29,25 @@ const PLAN_VARS = ['デートの行き先始め', 'デートの行き先途中',
 export const FLOW_CHOICES = [
   {
     id: 'quiz', script: 'ava023', waits: [0, 0],
-    title: { en: "Asuka's Quiz: Her Future Groom", ru: 'Викторина Аски: будущий жених', ja: 'アスカの花婿クイズ' },
+    title: { en: "Asuka's Quiz: Her Future Groom", ru: 'Викторина Аски: будущий жених', es: 'El concurso de Asuka: su futuro novio', ja: 'アスカの花婿クイズ' },
   },
   {
     // first stop of three, then the second of the two left; the last is what remains
     id: 'date', script: 'ava025b', waits: [0, 9], plan: true,
-    title: { en: 'Planning the Hakone Date', ru: 'План свидания в Хаконэ', ja: '箱根デートの作戦' },
+    title: { en: 'Planning the Hakone Date', ru: 'План свидания в Хаконэ', es: 'El plan de la cita en Hakone', ja: '箱根デートの作戦' },
   },
   {
     // sets マナへの思いやり to 1 or 2: the date and the photograph before the climax follow it
     id: 'mana', script: 'ava025b', waits: [10, 10], vars: { name: 'マナへの思いやり', values: ['1', '2'] },
-    title: { en: 'A Date at a Time Like This?', ru: 'Свидание в такое время?', ja: 'こんな時にデート？' },
+    title: { en: 'A Date at a Time Like This?', ru: 'Свидание в такое время?', es: '¿Una cita en un momento así?', ja: 'こんな時にデート？' },
   },
   {
     id: 'corridor', script: 'game11c', waits: [0, 0],
-    title: { en: 'Where to Go for Now', ru: 'Куда пойти?', ja: 'ひとまずどこへ' },
+    title: { en: 'Where to Go for Now', ru: 'Куда пойти?', es: 'Adónde ir por ahora', ja: 'ひとまずどこへ' },
   },
   {
     id: 'final', script: 'ava039b', waits: [0, 0], endings: true,
-    title: { en: 'What Should I Do Now?', ru: 'Что же мне теперь делать?', ja: '僕はこれからどうすれば' },
+    title: { en: 'What Should I Do Now?', ru: 'Что же мне теперь делать?', es: '¿Qué debería hacer ahora?', ja: '僕はこれからどうすれば' },
   },
 ];
 
