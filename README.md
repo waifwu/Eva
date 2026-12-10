@@ -286,6 +286,7 @@ A browser lets a page make sound only after a click, so instead of starting by i
 - **Look.** It is dressed as the title screen (its own ground, lettering and copyright line, read from the game's files; the tabs and `Start` are the title menu's boxes with the port's orange light, and `Start` flashes as the title's buttons do) over the Pause Panel's screen (honeycomb, warning-stripe head, capitals, orange line work).
 - **Text.** Its text is set in a plain sans-serif face (Tahoma, Verdana), headings and plates included, which reads more easily than the panel's serif; only the stand-in for the logo, when the logo picture is missing, keeps the serif. It is page text, in English, Russian and Japanese: it wraps, scrolls, the GitHub link works and the tabs, language choice and `Start` work from the keyboard.
 - **About** shows the Flowchart, the Hint page and the wide layout with a picture each, taken from the port in Chapters 1 and 2 ([public/img](public/img)).
+- **Credits.** About and Play name the two sites the Russian translation comes from, [Living FLCL](https://livingflcl.evanotend.com/games/girlfriend-of-steel.html#totop) and [Evangelion Not End](https://evanotend.com/girlfriend-of-steel/), each a link.
 - **Kept.** The language picked there is the game's, and once the game has been started from Play, the page opens on Play next time.
 
 ### Chapter/Ending Jump

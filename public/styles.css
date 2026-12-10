@@ -608,9 +608,18 @@ html, body {
 .front-play {
   display: grid;
   grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  /* the languages, and under them the translation's credit; Start and the controls beside both */
+  grid-template-rows: auto 1fr;
   gap: 30px 44px;
   align-items: start;
 }
+
+.front-play > .front-go { grid-column: 2; grid-row: 1 / span 2; }
+.front-play > .front-credits { grid-column: 1; grid-row: 2; margin-top: 0; }
+
+/* the translation's credit: each site's name on a plate, a link to it */
+.front-credit-links { display: flex; flex-wrap: wrap; gap: 10px; }
+.front-credit { margin-top: 0; }
 
 .front-langs { min-width: 0; margin: 0; padding: 0; border: 0; }
 .front-langs legend { padding: 0; margin-bottom: 12px; }
@@ -697,13 +706,17 @@ html, body {
 
 @media (max-width: 860px) {
   .front-main { grid-template-columns: minmax(0, 1fr); }
-  .front-play { grid-template-columns: minmax(0, 1fr); }
+  .front-play { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
+  .front-play > .front-go,
+  .front-play > .front-credits { grid-column: auto; grid-row: auto; }
   .front-go { padding-top: 0; }
 }
 
 @media (max-width: 620px) {
   .front-more { grid-template-columns: minmax(0, 1fr); }
-  .front-tab { flex: 1 1 0; padding: 0 16px; font-size: 18px; }
+  /* Each tab as wide as its word and a share of what is left, in letters that give way on a narrow phone:
+     three equal tabs are too narrow for the longest word (ダウンロード) */
+  .front-tab { flex: 1 1 auto; padding: 0 clamp(10px, 3.4vw, 16px); font-size: clamp(14px, 4.8vw, 18px); }
   .front-pane-title { font-size: 22px; }
   .front-status { display: none; }
   .front-lead p:first-child { font-size: 17px; }

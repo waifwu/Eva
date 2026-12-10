@@ -39,6 +39,12 @@ const APP_ORDER = /Android/i.test(navigator.userAgent) ? ['android', 'windows', 
   : /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints < 2 ? ['mac', 'windows', 'android']
     : ['windows', 'mac', 'android'];
 // Pictures of the port's three main extras, taken from the port early in the story (Chapters 1 and 2).
+// Whose the Russian translation is: the two sites it came from, by the names they go by
+const CREDITS = [
+  { name: 'Living FLCL', href: 'https://livingflcl.evanotend.com/games/girlfriend-of-steel.html#totop' },
+  { name: 'Evangelion Not End', href: 'https://evanotend.com/girlfriend-of-steel/' },
+];
+
 const SHOTS = [
   { src: '/img/about-flowchart.webp', width: 768, height: 500 },
   { src: '/img/about-hint.webp', width: 768, height: 500 },
@@ -59,6 +65,7 @@ const WORDS = {
     title: { main: 'Neon Genesis Evangelion: Girlfriend of Steel', se: 'Special Edition', text: 'Neon Genesis Evangelion: Girlfriend of Steel Special Edition' },
     tabsLabel: 'Pages',
     tabs: { about: 'About', download: 'Download', play: 'Play' },
+    credits: { title: 'Russian translation', text: 'The Russian subtitles come from the fan translation by:' },
     heads: { about: 'About', download: 'Download', play: 'Play' },
     status: 'WEB PORT',
     foot: {
@@ -174,6 +181,7 @@ const WORDS = {
     title: { main: 'Евангелион Нового Поколения: Стальная подружка', se: 'Особое издание', text: 'Евангелион Нового Поколения: Стальная подружка. Особое издание' },
     tabsLabel: 'Разделы',
     tabs: { about: 'Об игре', download: 'Скачать', play: 'Играть' },
+    credits: { title: 'Русский перевод', text: 'Русские субтитры взяты из любительского перевода команд:' },
     heads: { about: 'Об игре', download: 'Скачать', play: 'Играть' },
     status: 'ВЕБ-ВЕРСИЯ',
     foot: {
@@ -287,6 +295,7 @@ const WORDS = {
     title: { main: '新世紀エヴァンゲリオン 鋼鉄のガールフレンド', se: '特別編', text: '新世紀エヴァンゲリオン 鋼鉄のガールフレンド 特別編' },
     tabsLabel: 'ページ',
     tabs: { about: '概要', download: 'ダウンロード', play: 'プレイ' },
+    credits: { title: 'ロシア語翻訳', text: 'ロシア語字幕は、次のチームによるファン翻訳です。' },
     heads: { about: '概要', download: 'ダウンロード', play: 'プレイ' },
     status: 'WEB PORT',
     foot: {
@@ -609,7 +618,18 @@ export class FrontPage {
         W.built.map((_, i) => el('p', { class: i === W.built.length - 1 ? 'front-note' : 'front-body', k: `about.built.${i}` })),
         el('a', { class: 'front-node front-source', href: REPO, target: '_blank', rel: 'noopener' },
           el('span', { class: 'front-tag', k: 'about.source' }),
-          el('span', { class: 'front-source-url' }, REPO_TEXT))));
+          el('span', { class: 'front-source-url' }, REPO_TEXT))),
+      this._credits());
+  }
+
+  /** The Russian translation's credit: a line, and each site's name as a link to it. On About and on Play. */
+  _credits() {
+    return el('section', { class: 'front-sect front-credits' },
+      this._sectTitle('credits.title'),
+      el('p', { class: 'front-note', k: 'credits.text' }),
+      el('div', { class: 'front-credit-links' }, CREDITS.map((c) => el('a', {
+        class: 'front-node front-source front-credit', href: c.href, target: '_blank', rel: 'noopener',
+      }, el('span', { class: 'front-source-url' }, c.name)))));
   }
 
   /** A picture of the game, shown as the game's own screen is: black around it, a thin dark-orange edge. */
@@ -673,7 +693,9 @@ export class FrontPage {
           list('keys')),
         el('div', { class: 'front-keys' },
           this._sectTitle('play.touch'),
-          list('touchKeys'))));
+          list('touchKeys'))),
+      // under the languages where there are two columns, after the controls where there is one
+      this._credits());
   }
 
   // ---------------------------------------------------------------- the game's pictures
