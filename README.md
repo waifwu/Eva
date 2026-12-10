@@ -340,6 +340,7 @@ In story scenes the picture is enlarged to the browser window, and the line, the
 
 System Settings → Visual Settings, or Pause Panel → Settings → `Font`: `Original`, `Sans-serif`, `Serif`, `Rounded` ([public/js/fonts.js](public/js/fonts.js)).
 
+- **`Sans-serif`** is what the port opens with, until the player picks another.
 - **`Original`** keeps the game's lettering, its line pictures and its gothic face.
 - **The others** letter the story's text in a face the computer already has (nothing is downloaded): the line, the Japanese line under it, the choice windows and the log.
 - **Placing.** A line is set where its picture would be, at the size the pictures' letters are, broken into one or two rows between words as the pictures are, so the faces above it stay where they were; a choice too long for its window at that size is set smaller so the window stays inside the game window.

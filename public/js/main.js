@@ -46,7 +46,8 @@ const state = {
   timingMode: 'click', // 'sync' | 'click': Click unless the player chose Voice Sync
   showJpSub: false,
   wide: true,            // the port's wide layout: the picture enlarged, the line on it
-  font: 'original',      // the Font setting (fonts.js): the game's own lettering, or a face to letter the story in
+  font: 'sans',          // the Font setting (fonts.js): a face to letter the story in, or the game's own lettering
+  fontChosen: false,     // the player picked the font; until then it is the sans-serif face
   volumes: { voice: 1, bgm: 1, se: 1 }, // the original plays every channel at full level
   quality: { faceScale: 2 }, // the Face Size setting; the picture and face sets are fixed (stage-core.js)
   info: null,
@@ -125,7 +126,12 @@ function loadSettings() {
     if (['sync', 'click'].includes(s.timingMode)) state.timingMode = s.timingMode;
     if (typeof s.showJpSub === 'boolean') state.showJpSub = s.showJpSub;
     if (typeof s.wide === 'boolean') state.wide = s.wide;
-    if (FONT_KEYS.includes(s.font)) state.font = s.font;
+    // Settings kept while the original's lettering was what the port opened with always named a font, the
+    // original unless another was picked: there only the other faces are known to be picks.
+    if (FONT_KEYS.includes(s.font) && (s.fontChosen === true || s.font !== 'original')) {
+      state.font = s.font;
+      state.fontChosen = true;
+    }
     if (typeof s.frontTab === 'string') state.frontTab = s.frontTab;
     if (s.volumes) state.volumes = { ...state.volumes, ...s.volumes };
     if (s.quality) {
@@ -159,6 +165,7 @@ function saveSettings() {
     showJpSub: state.showJpSub,
     wide: state.wide,
     font: state.font,
+    fontChosen: state.fontChosen,
     volumes: state.volumes,
     quality: state.quality,
     frontTab: state.frontTab,
@@ -906,6 +913,7 @@ function setVolume(key, v) {
 // The settings the pause panel and the System Settings screen share
 function setFont(key) {
   state.font = key;
+  state.fontChosen = true;
   saveSettings();
   applyFont();
 }
