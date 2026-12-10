@@ -42,7 +42,7 @@ const APP_ORDER = /Android/i.test(navigator.userAgent) ? ['android', 'windows', 
 // Whose the Russian translation is: the two sites it came from, by the names they go by
 const CREDITS = [
   { name: 'Living FLCL', href: 'https://livingflcl.evanotend.com/games/girlfriend-of-steel.html#totop' },
-  { name: 'Evangelion Not End', href: 'https://evanotend.com/girlfriend-of-steel/' },
+  { name: 'Evangelion Not End', href: 'https://evanotend.com/' },
 ];
 
 const SHOTS = [
