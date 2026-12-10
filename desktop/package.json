@@ -11,13 +11,14 @@
     "start": "electron .",
     "icon": "electron scripts/make-icon.mjs",
     "build:win": "npm run icon && electron-builder --win --x64 --publish never",
-    "build:mac": "npm run icon && electron-builder --mac --arm64 --publish never"
+    "build:mac": "npm run icon && node --require ./scripts/graceful-fs.cjs node_modules/electron-builder/cli.js --mac --arm64 --publish never"
   },
   "dependencies": {
     "electron-updater": "^6.8.11"
   },
   "devDependencies": {
     "electron": "^45.7.0",
-    "electron-builder": "^26.18.0"
+    "electron-builder": "^26.18.0",
+    "graceful-fs": "^4.2.12"
   }
 }
