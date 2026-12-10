@@ -259,7 +259,7 @@ Raise `version` in [desktop/package.json](desktop/package.json), pack the three 
 ```bash
 npm run build:win
 npm run build:mac
-gh release create v1.0.2 release/latest.yml release/GirlfriendOfSteel-Setup.exe release/GirlfriendOfSteel-Setup.exe.blockmap release/GirlfriendOfSteel.dmg ../android/app/build/outputs/apk/release/GirlfriendOfSteel.apk --title 1.0.2 --notes "What changed" --latest
+gh release create v1.0.3 release/latest.yml release/GirlfriendOfSteel-Setup.exe release/GirlfriendOfSteel-Setup.exe.blockmap release/GirlfriendOfSteel.dmg ../android/app/build/outputs/apk/release/GirlfriendOfSteel.apk --title 1.0.3 --notes "What changed" --latest
 ```
 
 - **The first three files** are what the Windows updater reads.
