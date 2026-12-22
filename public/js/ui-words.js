@@ -27,6 +27,14 @@ const MENU = {
     Font: 'Fuente', 'Full Screen': 'Pantalla completa', 'Dialogue Pacing': 'Ritmo de diálogos', Layout: 'Vista',
     '戻る': 'Volver', '大': 'Grandes', '中': 'Medianas', '小': 'Pequeñas', '極小': 'Muy pequeñas',
   },
+  pt: {
+    Start: 'Começar', Load: 'Carregar', 'System Settings': 'Configurações', Album: 'Álbum', Exit: 'Sair',
+    'Face Size': 'Tamanho dos rostos', Return: 'Voltar',
+    Volume: 'Volume', Language: 'Idioma', 'Visual Settings': 'Imagem', 'Game Settings': 'Jogo',
+    Voice: 'Vozes', Music: 'Música', 'Sound Effects': 'Efeitos',
+    Font: 'Fonte', 'Full Screen': 'Tela cheia', 'Dialogue Pacing': 'Ritmo dos diálogos', Layout: 'Layout',
+    '戻る': 'Voltar', '大': 'Grandes', '中': 'Médios', '小': 'Pequenos', '極小': 'Mínimos',
+  },
 };
 
 /** A select02 label in `lang`; a trailing " *" (the current choice) is kept. */
@@ -59,6 +67,11 @@ const PANEL = {
     lamps: ['SALTAR', 'G.RÁPIDO', 'C.RÁPIDA', 'PISTA'], keys: ['SALTAR', 'GUARD.', 'CARGAR', 'PISTA'],
     animation: 'Animación',
   },
+  pt: {
+    pausePlate: 'PAUSA', pauseTab: 'PAUSA', suspended: 'JOGO PAUSADO', edition: 'IRON MAIDEN  SPECIAL EDITION',
+    lamps: ['PULAR', 'S.RÁPIDO', 'C.RÁPIDO', 'DICA'], keys: ['PULAR', 'SALVAR', 'CARREG.', 'DICA'],
+    animation: 'Animação',
+  },
 };
 
 export function panelWords(lang) {
@@ -70,6 +83,7 @@ const TAGS = {
   en: { story: 'STORY', adventure: 'ADVENTURE', choice: 'CHOICE', ending: 'ENDING', se: '2006 SE' },
   ru: { story: 'СЮЖЕТ', adventure: 'ПОИСК', choice: 'ВЫБОР', ending: 'КОНЦОВКА', se: 'БОНУС' },
   es: { story: 'HISTORIA', adventure: 'EXPLORACIÓN', choice: 'ELECCIÓN', ending: 'FINAL', se: 'EXTRA' },
+  pt: { story: 'HISTÓRIA', adventure: 'EXPLORAÇÃO', choice: 'ESCOLHA', ending: 'FINAL', se: 'EXTRA' },
 };
 
 export function chapterTag(tag, lang) {
@@ -210,7 +224,72 @@ export const SAVE_PLACES_ES = [
 ];
 
 /** The port's place names by language, where it has them: any other language shows the English ones. */
-export const SAVE_PLACES_IN = { ru: SAVE_PLACES_RU, es: SAVE_PLACES_ES };
+const SCHOOL_PT = 'Colégio Municipal 1';
+const KABUKI_PT = 'Shin-Kabukicho';
+const HOSPITAL_PT = 'Hospital das SSDF';
+const NERV_PT = 'QG da NERV';
+export const SAVE_PLACES_PT = [
+  `${SCHOOL_PT}  Armários de sapato`,
+  `${SCHOOL_PT}  Corredor`,
+  `${SCHOOL_PT}  Atrás da quadra de tênis`,
+  `${SCHOOL_PT}  Economia doméstica`,
+  `${SCHOOL_PT}  Terraço`,
+  `${SCHOOL_PT}  Biblioteca`,
+  `${SCHOOL_PT}  Sala de aula`,
+  `${KABUKI_PT}  1-chome 1`,
+  `${KABUKI_PT}  1-chome 2`,
+  `${KABUKI_PT}  1-chome 4`,
+  `${KABUKI_PT}  2-chome 2`,
+  `${KABUKI_PT}  2-chome 3`,
+  `${KABUKI_PT}  3-chome 2`,
+  `${KABUKI_PT}  3-chome 3`,
+  `${KABUKI_PT}  4-chome 3`,
+  `${KABUKI_PT}  5-chome 1`,
+  `${KABUKI_PT}  5-chome 3`,
+  `${KABUKI_PT}  5-chome 4`,
+  `${KABUKI_PT}  6-chome 2`,
+  `${KABUKI_PT}  6-chome 3`,
+  `${KABUKI_PT}  Calçada junto ao viaduto`,
+  `${KABUKI_PT}  Café Renoir`,
+  `${HOSPITAL_PT}  Entrada`,
+  `${HOSPITAL_PT}  Saguão`,
+  `${HOSPITAL_PT}  Corredor`,
+  `${HOSPITAL_PT}  Banheiro`,
+  `${HOSPITAL_PT}  Terraço`,
+  `${HOSPITAL_PT}  UTI`,
+  `${HOSPITAL_PT}  UTI`,
+  `${NERV_PT}  Portão do GeoFront`,
+  `${NERV_PT}  Passagem A-1`,
+  `${NERV_PT}  Passagem B-1`,
+  `${NERV_PT}  Passagem B-2`,
+  `${NERV_PT}  Setor D-5`,
+  `${NERV_PT}  Escada rolante E-1 (descida)`,
+  `${NERV_PT}  Escada rolante E-1 (subida)`,
+  `${NERV_PT}  Passagem C-1 (ida)`,
+  `${NERV_PT}  Passagem C-1 (volta)`,
+  `${NERV_PT}  Saguão do elevador L-1`,
+  `${NERV_PT}  Passagem C-2 (ida)`,
+  `${NERV_PT}  Passagem C-2 (volta)`,
+  `${NERV_PT}  Horta de melancias do Kaji`,
+  `${NERV_PT}  Elevador V-1`,
+  `${NERV_PT}  Saguão do elevador L-2`,
+  `${NERV_PT}  Vestiário masculino`,
+  `${NERV_PT}  Canto das máquinas`,
+  `${NERV_PT}  Saguão do elevador L-3`,
+  `${NERV_PT}  Central de comando`,
+  `${NERV_PT}  Passagem G-4 (ida)`,
+  `${NERV_PT}  Passagem G-4 (volta)`,
+  `${NERV_PT}  Laboratório da Dra. Akagi`,
+  `${NERV_PT}  Saguão do elevador L-4`,
+  `${NERV_PT}  Hangar da Unidade 00`,
+  `${NERV_PT}  Hangar da Unidade 01`,
+  `${NERV_PT}  Hangar da Unidade 02`,
+  `${NERV_PT}  Sala de espera`,
+  'Mapa sobre a mesa',
+  'Intervalo',
+];
+
+export const SAVE_PLACES_IN = { ru: SAVE_PLACES_RU, es: SAVE_PLACES_ES, pt: SAVE_PLACES_PT };
 
 /** The pictures' lettering, as lettering.js draws it over them. */
 const PICTURE = {
@@ -260,6 +339,22 @@ const PICTURE = {
     verbs: ['mirar', 'ir', 'hablar', 'pensar'],
     system: { system: 'SISTEMA', disk: 'DISCO', memory: 'MEMORIA', reset: 'REINICIO' },
   },
+  pt: {
+    lines: {
+      bg02m01: 'Escolha um botão e clique nele',
+      bg02m02: 'Escolha a opção que quer mudar e clique nela',
+      bg02m03: 'Mais uma vez, em câmera lenta',
+      msg0001: 'Gire a rodinha do mouse para aproximar e afastar a imagem',
+    },
+    back: 'VOLTAR',
+    savePlate: 'JOGOS',
+    albumPlate: 'ÁLBUM',
+    ret: 'VOLTAR',
+    date: 'DATA DO MUNDO REAL',
+    levers: ['SALVAR', 'CARREG.', 'APAGAR'],
+    verbs: ['olhar', 'ir', 'falar', 'pensar'],
+    system: { system: 'SISTEMA', disk: 'DISCO', memory: 'MEMÓRIA', reset: 'REINÍCIO' },
+  },
 };
 
 export function pictureWords(lang) {
@@ -274,6 +369,7 @@ const FINGER_HINT = {
   en: 'Pinch to zoom the picture in and out, drag to move it',
   ru: 'Два пальца приближают и отдаляют картинку, один двигает её',
   es: 'Pellizca para acercar y alejar la imagen, arrastra para moverla',
+  pt: 'Belisque para aproximar e afastar a imagem, arraste para movê-la',
   ja: '2本の指で画像を拡大・縮小、1本の指で移動できます',
 };
 

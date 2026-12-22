@@ -40,7 +40,7 @@ const MIN_SQUEEZE = 0.5;
 
 export const TITLE_NAMES = new Set(['bg02tl01', 'bg02tl02']);
 // the languages that show another's logo
-const LOGO_OF = { es: 'en' };
+const LOGO_OF = { es: 'en', pt: 'en' };
 
 /** The logo picture `name` lettered in `lang` on a canvas of the picture's size; null when there is none. */
 export function letterLogo(name, img, shown) {

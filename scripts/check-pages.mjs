@@ -112,7 +112,7 @@ const lineIds = new Set([
   'nosuchline',
 ]);
 for (const id of lineIds) {
-  for (const lang of ['en', 'ru', 'es', 'ja']) {
+  for (const lang of ['en', 'ru', 'es', 'pt', 'ja']) {
     const sub = store.getSubtitle(lang, id);
     expect(`/api/sub/${lang}/${encodeURIComponent(id)}`, sub && (() => sub.data));
   }

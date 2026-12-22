@@ -25,6 +25,7 @@ const PUBLIC_DIR = path.join(PROJECT_ROOT, 'public');
 const RU_DIR = path.join(PROJECT_ROOT, 'data', 'ru');
 const ES_DIR = path.join(PROJECT_ROOT, 'data', 'es');
 const EN_DIR = path.join(PROJECT_ROOT, 'data', 'en');
+const PT_DIR = path.join(PROJECT_ROOT, 'data', 'pt');
 // The fan translations of the 1997 edition (PATCH_LANGS, asset-paths.js): each a TEXTBMP.DAT of line pictures.
 // The text of every line: the English pictures are lettered from it (en-lines.mjs), and the page letters any
 // language's line with it when a font other than the original is picked in Settings.
@@ -245,8 +246,22 @@ export function createAssetStore(seDir = SE_DIR, ruDir = RU_DIR, soundDir = soun
   // English words for the choices and the commands, where the port words them otherwise than the game's labels
   const en = JSON.parse(fs.readFileSync(path.join(EN_DIR, 'words.json'), 'utf-8'));
   translations.en = { cmnd: en.cmnd, select: en.select };
+  // Brazilian Portuguese: speakers, commands, choices and menu words in a file of their own, as Spanish has.
+  const ptPath = path.join(PT_DIR, 'translations.json');
+  if (fs.existsSync(ptPath)) {
+    const pt = JSON.parse(fs.readFileSync(ptPath, 'utf-8'));
+    for (const kind of ['speakers', 'locations']) {
+      for (const [jp, word] of Object.entries(pt[kind] || {})) {
+        translations[kind][jp] = { ...translations[kind][jp], pt: word };
+      }
+    }
+    if (pt.ui) translations.ui = { ...translations.ui, pt: pt.ui };
+    translations.pt = { cmnd: pt.cmnd || {}, select: pt.select || {} };
+  }
 
-  const enLines = new Map(Object.entries(readLinesText()?.en || {}));
+  const linesTextNow = readLinesText();
+  const enLines = new Map(Object.entries(linesTextNow?.en || {}));
+  const ptLines = new Map(Object.entries(linesTextNow?.pt || {}));
 
   // Parse all 62 scripts up front (~40ms total)
   const scripts = new Map();
@@ -421,16 +436,18 @@ export function createAssetStore(seDir = SE_DIR, ruDir = RU_DIR, soundDir = soun
   }
 
   /**
-   * A line's picture as PNG, for lang='en' or a patch's language ('ru', 'es'). English is lettered from its
-   * text (en-lines.mjs). In a patch's language: the authentic 1997 BP2, black made transparent, if its
-   * TEXTBMP.DAT has the line, and otherwise the English picture (the scenes new in 2006).
+   * A line's picture as PNG, for lang='en', 'pt', or a patch's language ('ru', 'es'). English and Portuguese
+   * are lettered from their text (en-lines.mjs). In a patch's language: the authentic 1997 BP2, black made
+   * transparent, if its TEXTBMP.DAT has the line, and otherwise the English picture (the scenes new in 2006).
+   * Portuguese uses its own lettered picture when the line is present, and otherwise the English picture.
    */
   function getSubtitle(lang, id) {
     const key = id.replace(/\.[^.]+$/, '').toLowerCase();
     const patch = PATCH_LANGS.includes(lang) ? patchTextBmp[lang] : null;
     const hasPatch = !!patch && patch.map.has(key) && !LEFT_IN_JAPANESE[lang].has(key);
-    const effectiveLang = hasPatch ? lang : 'en';
-    const source = (patch && !hasPatch) ? 'en-fallback' : effectiveLang;
+    const hasPt = lang === 'pt' && ptLines.has(key);
+    const effectiveLang = hasPatch ? lang : hasPt ? 'pt' : 'en';
+    const source = (patch && !hasPatch) || (lang === 'pt' && !hasPt) ? 'en-fallback' : effectiveLang;
     const cacheKey = `sub:${effectiveLang}:${key}`;
     const hit = pngCache.get(cacheKey);
     if (hit) return { ...hit, source };
@@ -443,6 +460,8 @@ export function createAssetStore(seDir = SE_DIR, ruDir = RU_DIR, soundDir = soun
       const decoded = decodeBp2(readSlice(fds.get(entry.datPath), entry.offset, entry.size));
       ({ width, height } = decoded);
       rgba = makeSubtitleRgba(width, height, decoded.rgba);
+    } else if (hasPt) {
+      ({ width, height, rgba } = drawEnglishLine(ptLines.get(key)));
     } else {
       if (!enLines.has(key)) return null;
       ({ width, height, rgba } = drawEnglishLine(enLines.get(key)));
@@ -483,6 +502,7 @@ export function createAssetStore(seDir = SE_DIR, ruDir = RU_DIR, soundDir = soun
     ruTextBmp,
     patchTextBmp,
     enLines,
+    ptLines,
     translations,
     albumCgs,
     findImageEntry,
@@ -622,20 +642,20 @@ function pipeFile(stream, res) {
 }
 
 const CHAPTERS = [
-  { id: 'ava011', label: '0,0', en: 'Prologue — Mysterious Moving Object', ru: 'Пролог — Загадочный объект в небе', es: 'Prólogo — Un misterioso objeto en movimiento', ja: 'プロローグ・謎の移動物体', tag: 'story' },
-  { id: 'ava021', label: '', en: 'Chapter 1 — Mana Kirishima Transfers In', ru: 'Глава 1 — Новенькая Мана Кирисима', es: 'Capítulo 1 — Llega Mana Kirishima, la alumna nueva', ja: '第1章・霧島マナ転校', tag: 'story' },
-  { id: 'game01', label: '', en: 'Chapter 2 — First Day at School (Exploration)', ru: 'Глава 2 — Первый день в школе (Исследование)', es: 'Capítulo 2 — Primer día en el instituto (Exploración)', ja: '第2章・初めての学校（探索）', tag: 'adventure' },
-  { id: 'game02', label: '', en: 'Chapter 3 — Exploring NERV HQ', ru: 'Глава 3 — Исследование штаба NERV', es: 'Capítulo 3 — Explorando el cuartel de NERV', ja: '第3章・ネルフ本部探索', tag: 'adventure' },
-  { id: 'ja001', label: '', en: '2006 SE Bonus — Asuka & Shinji Accidental Date', ru: 'Бонус 2006 — Случайное свидание Аски и Синдзи', es: 'Extra de 2006 — La cita accidental de Asuka y Shinji', ja: '特別編・アスカとシンジのお留守番・偶然デート編', tag: 'se' },
-  { id: 'ava025b', label: '', en: 'Chapter 4 — Hakone Date Course Choice', ru: 'Глава 4 — Выбор маршрута свидания в Хаконэ', es: 'Capítulo 4 — La ruta de la cita en Hakone', ja: '第4章・箱根デートコース選択', tag: 'choice' },
-  { id: 'ava026', label: '', en: 'Chapter 5 — Date with Mana', ru: 'Глава 5 — Свидание с Маной', es: 'Capítulo 5 — La cita con Mana', ja: '第5章・マナとのデート', tag: 'story' },
-  { id: 'ja002', label: '', en: '2006 SE Bonus — Mana, Musashi & Keita Military Academy', ru: 'Бонус 2006 — Военная академия: Мана, Мусаси и Кейта', es: 'Extra de 2006 — Mana, Musashi y Keita en la academia militar', ja: '特別編・マナとムサシとケイタの兵学校', tag: 'se' },
-  { id: 'ava036', label: '', en: 'Chapter 6 — Trident Out of Control', ru: 'Глава 6 — «Трайдент» выходит из-под контроля', es: 'Capítulo 6 — El Trident, fuera de control', ja: '第6章・トライデント暴走', tag: 'story' },
-  { id: 'ava039b', label: '何処園公園・ベンチ', en: 'Climax — Final Ending Choice (4 Endings)', ru: 'Кульминация — Выбор финала (4 концовки)', es: 'Clímax — La elección del final', ja: 'クライマックス・エンディング分岐', tag: 'choice' },
-  { id: 'ava041', label: '', en: 'Ending A — Asuka Route ("I Like Asuka")', ru: 'Концовка A — Ветка Аски', es: 'Final A — La ruta de Asuka', ja: 'エンディングA・アスカのことが好きだ', tag: 'ending' },
-  { id: 'ava042', label: '', en: 'Ending B — Mana Route ("Train to Bring Mana Back")', ru: 'Концовка B — Ветка Маны (Поезд)', es: 'Final B — La ruta de Mana (el tren)', ja: 'エンディングB・列車でマナを連れ帰る', tag: 'ending' },
-  { id: 'ava043', label: '', en: 'Ending C — Kaji Route ("Talk with Kaji")', ru: 'Концовка C — Ветка Кадзи', es: 'Final C — La ruta de Kaji', ja: 'エンディングC・加持さんに逢って相談', tag: 'ending' },
-  { id: 'ja003', label: '', en: 'Ending D (2006 SE New Ending) — Mana & Shinji', ru: 'Концовка D (новый финал 2006) — Мана и Синдзи', es: 'Final D (el final nuevo de 2006) — Mana y Shinji', ja: '特別編新エンディング・霧島マナとシンジ', tag: 'se' },
+  { id: 'ava011', label: '0,0', en: 'Prologue — Mysterious Moving Object', ru: 'Пролог — Загадочный объект в небе', es: 'Prólogo — Un misterioso objeto en movimiento', pt: 'Prólogo: objeto misterioso em movimento', ja: 'プロローグ・謎の移動物体', tag: 'story' },
+  { id: 'ava021', label: '', en: 'Chapter 1 — Mana Kirishima Transfers In', ru: 'Глава 1 — Новенькая Мана Кирисима', es: 'Capítulo 1 — Llega Mana Kirishima, la alumna nueva', pt: 'Capítulo 1: a transferência de Mana Kirishima', ja: '第1章・霧島マナ転校', tag: 'story' },
+  { id: 'game01', label: '', en: 'Chapter 2 — First Day at School (Exploration)', ru: 'Глава 2 — Первый день в школе (Исследование)', es: 'Capítulo 2 — Primer día en el instituto (Exploración)', pt: 'Capítulo 2: primeiro dia na escola (exploração)', ja: '第2章・初めての学校（探索）', tag: 'adventure' },
+  { id: 'game02', label: '', en: 'Chapter 3 — Exploring NERV HQ', ru: 'Глава 3 — Исследование штаба NERV', es: 'Capítulo 3 — Explorando el cuartel de NERV', pt: 'Capítulo 3: explorando o QG da NERV', ja: '第3章・ネルフ本部探索', tag: 'adventure' },
+  { id: 'ja001', label: '', en: '2006 SE Bonus — Asuka & Shinji Accidental Date', ru: 'Бонус 2006 — Случайное свидание Аски и Синдзи', es: 'Extra de 2006 — La cita accidental de Asuka y Shinji', pt: 'Extra 2006: o encontro acidental de Asuka e Shinji', ja: '特別編・アスカとシンジのお留守番・偶然デート編', tag: 'se' },
+  { id: 'ava025b', label: '', en: 'Chapter 4 — Hakone Date Course Choice', ru: 'Глава 4 — Выбор маршрута свидания в Хаконэ', es: 'Capítulo 4 — La ruta de la cita en Hakone', pt: 'Capítulo 4: a escolha do passeio em Hakone', ja: '第4章・箱根デートコース選択', tag: 'choice' },
+  { id: 'ava026', label: '', en: 'Chapter 5 — Date with Mana', ru: 'Глава 5 — Свидание с Маной', es: 'Capítulo 5 — La cita con Mana', pt: 'Capítulo 5: o encontro com a Mana', ja: '第5章・マナとのデート', tag: 'story' },
+  { id: 'ja002', label: '', en: '2006 SE Bonus — Mana, Musashi & Keita Military Academy', ru: 'Бонус 2006 — Военная академия: Мана, Мусаси и Кейта', es: 'Extra de 2006 — Mana, Musashi y Keita en la academia militar', pt: 'Extra 2006: Mana, Musashi e Keita na academia militar', ja: '特別編・マナとムサシとケイタの兵学校', tag: 'se' },
+  { id: 'ava036', label: '', en: 'Chapter 6 — Trident Out of Control', ru: 'Глава 6 — «Трайдент» выходит из-под контроля', es: 'Capítulo 6 — El Trident, fuera de control', pt: 'Capítulo 6: o Trident fora de controle', ja: '第6章・トライデント暴走', tag: 'story' },
+  { id: 'ava039b', label: '何処園公園・ベンチ', en: 'Climax — Final Ending Choice (4 Endings)', ru: 'Кульминация — Выбор финала (4 концовки)', es: 'Clímax — La elección del final', pt: 'Clímax: a escolha do final (4 finais)', ja: 'クライマックス・エンディング分岐', tag: 'choice' },
+  { id: 'ava041', label: '', en: 'Ending A — Asuka Route ("I Like Asuka")', ru: 'Концовка A — Ветка Аски', es: 'Final A — La ruta de Asuka', pt: 'Final A: rota da Asuka ("Eu gosto da Asuka")', ja: 'エンディングA・アスカのことが好きだ', tag: 'ending' },
+  { id: 'ava042', label: '', en: 'Ending B — Mana Route ("Train to Bring Mana Back")', ru: 'Концовка B — Ветка Маны (Поезд)', es: 'Final B — La ruta de Mana (el tren)', pt: 'Final B: rota da Mana (o trem)', ja: 'エンディングB・列車でマナを連れ帰る', tag: 'ending' },
+  { id: 'ava043', label: '', en: 'Ending C — Kaji Route ("Talk with Kaji")', ru: 'Концовка C — Ветка Кадзи', es: 'Final C — La ruta de Kaji', pt: 'Final C: rota do Kaji (conversar com o Kaji)', ja: 'エンディングC・加持さんに逢って相談', tag: 'ending' },
+  { id: 'ja003', label: '', en: 'Ending D (2006 SE New Ending) — Mana & Shinji', ru: 'Концовка D (новый финал 2006) — Мана и Синдзи', es: 'Final D (el final nuevo de 2006) — Mana y Shinji', pt: 'Final D (final novo de 2006): Mana e Shinji', ja: '特別編新エンディング・霧島マナとシンジ', tag: 'se' },
 ];
 
 /**
@@ -671,6 +691,7 @@ export function siteInfo(store) {
   return {
     scriptsCount: store.scripts.size,
     enSubtitlesCount: store.enLines.size,
+    ptSubtitlesCount: store.ptLines.size,
     ruSubtitlesCount: store.ruTextBmp.map.size,
     esSubtitlesCount: store.patchTextBmp.es.map.size,
     albumCount: store.albumCgs.length,
@@ -684,7 +705,7 @@ export function siteInfo(store) {
 export function readLinesText() {
   try {
     const j = JSON.parse(fs.readFileSync(LINES_PATH, 'utf-8'));
-    return { en: j.en || {}, ru: j.ru || {}, es: j.es || {} };
+    return { en: j.en || {}, ru: j.ru || {}, es: j.es || {}, pt: j.pt || {} };
   } catch {
     return null;
   }

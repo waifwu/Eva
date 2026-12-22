@@ -1,7 +1,7 @@
 /**
- * The English lines' pictures. Their text is data/lines.json (`en`), and they are lettered here as the game's
- * own English pictures were, in the letters cut from those (data/en/letters.json), so that a line is changed by
- * changing its text.
+ * The English and Brazilian Portuguese lines' pictures. Their text is data/lines.json (`en`, `pt`), and they
+ * are lettered here as the game's own English pictures were, in the letters cut from those
+ * (data/en/letters.json), so that a line is changed by changing its text. Portuguese accents are in that map.
  */
 
 import fs from 'node:fs';

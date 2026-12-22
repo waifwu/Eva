@@ -41,7 +41,7 @@ const ALBUM_PAIRS = { c041c1: 'c041c3', cf006: 'cf006w', cf002: 'cf002c3' };
 const QUALITY_CHOICES = { faceScale: 4 };
 
 const state = {
-  lang: 'en', // 'en' | 'ru' | 'es' | 'ja' (LANG_ORDER)
+  lang: 'en', // 'en' | 'ru' | 'es' | 'pt' | 'ja' (LANG_ORDER)
   langChosen: false,     // the player picked the language; until then it is the device's (deviceLanguage)
   timingMode: 'click', // 'sync' | 'click': Click unless the player chose Voice Sync
   showJpSub: false,
@@ -100,7 +100,7 @@ function applyLayout() {
   stageFrame.classList.toggle('wide', state.wide);
 }
 
-/** The language the device is set to, where the port has it: Russian, Spanish or Japanese, and English for any other. */
+/** The language the device is set to, where the port has it: Russian, Spanish, Portuguese or Japanese, and English for any other. */
 function deviceLanguage() {
   const first = (typeof navigator !== 'undefined' && ((navigator.languages && navigator.languages[0]) || navigator.language)) || '';
   const tag = String(first).toLowerCase().split('-')[0];
@@ -109,8 +109,8 @@ function deviceLanguage() {
 
 // ---- Persistence Helpers ----
 // The languages, in the order the L key and the Language setting go through them.
-const LANG_ORDER = ['en', 'ru', 'es', 'ja'];
-const LANG_NAMES = { en: 'English', ru: 'Русский', es: 'Español', ja: '日本語' };
+const LANG_ORDER = ['en', 'ru', 'es', 'pt', 'ja'];
+const LANG_NAMES = { en: 'English', ru: 'Русский', es: 'Español', pt: 'Português (BR)', ja: '日本語' };
 
 function loadSettings() {
   // The page opens in the device's language until the player picks one; a pick is kept and stays.
@@ -452,6 +452,25 @@ const EXTRA_UI_LABELS = {
     scriptWait: 'No se pudo cargar la siguiente escena. Reintentando…',
     swipeHint: 'Desliza hacia abajo para abrir el panel de pausa',
   },
+  pt: {
+    returnTitle: 'Voltar ao título', exitGame: 'Sair do jogo', resume: 'Continuar o jogo', pause: 'Pausa',
+    saveData: 'Jogos salvos', fullScreen: 'Tela cheia', layout: 'Layout', layoutWide: 'Amplo', layoutOriginal: 'Original', jpLine: 'Linha em japonês',
+    font: 'Fonte', fontOriginal: 'Original', fontSans: 'Sem serifa', fontSerif: 'Com serifa', fontRounded: 'Arredondada', paceSync: 'Com as vozes', paceClick: 'Com clique',
+    on: 'Ligado', off: 'Desligado', exportFile: 'Exportar jogos salvos', importFile: 'Importar jogos salvos',
+    exported: 'Arquivo de jogos salvos gravado', imported: 'Arquivo de jogos salvos lido', badFile: 'Não é um arquivo de jogos salvos',
+    quickSaved: 'Salvamento rápido feito', notSaved: 'Não foi possível salvar: o armazenamento do navegador está cheio ou bloqueado', albumUnlocked: 'Todos os CGs liberados', pauseHint: 'Clique direito / Esc: voltar',
+    pauseHintTouch: 'Toque e segure: voltar', flowHintTouch: 'Toque: ir até lá / Toque e segure: voltar',
+    startNew: 'Novo jogo', startContinue: 'Continuar', notRead: 'Ainda não lido',
+    flowchart: 'Fluxograma', flowHint: 'Clique: ir até lá / Clique direito, Esc: voltar', stop1: 'PRIMEIRO', stop2: 'DEPOIS', stop3: 'POR FIM',
+    hint: 'Dica', hintNow: 'AGORA', hintOn: 'a história continua', hintStory: 'Aqui não há nada para escolher: a história segue sozinha.',
+    hintChoice: 'Qualquer resposta faz a história seguir. O fluxograma mostra o que cada uma muda.',
+    hintChoiceAhead: 'A história segue sozinha até uma escolha, e ali qualquer resposta continua.',
+    hintNone: 'Não foi encontrado um caminho daqui.',
+    verbLook: 'OLHAR', verbTalk: 'FALAR', verbThink: 'PENSAR', verbMove: 'IR', verbSelect: 'ESCOLHER',
+    ended: 'O jogo foi fechado. Recarregue a página para começar de novo.',
+    scriptWait: 'Não foi possível carregar a próxima cena. Tentando de novo…',
+    swipeHint: 'Deslize para baixo para abrir o painel de pausa',
+  },
   ja: {
     returnTitle: 'タイトルへ戻る', exitGame: 'ゲーム終了', resume: 'ゲーム再開', pause: 'ポーズ',
     saveData: 'セーブデータ', fullScreen: 'フルスクリーン', layout: 'レイアウト', layoutWide: 'ワイド', layoutOriginal: 'オリジナル', jpLine: '日本語字幕',
@@ -491,7 +510,7 @@ function localizeSpeaker(rawJp) {
 
 /**
  * A command's or a choice's label in the language played, by the game's English one: Russian has its tables at
- * the top of the translations (`cmnd`, `select`), Spanish and English under `es` and `en`.
+ * the top of the translations (`cmnd`, `select`), Spanish, Portuguese and English under `es`, `pt` and `en`.
  */
 function localizeLabel(kind, labelEn, labelJp) {
   if (state.lang === 'ja') return labelJp || labelEn;
@@ -510,10 +529,10 @@ function showToast(msg, ms = 2000) {
 }
 
 // ---- The lines' text ----
-// The English, Russian and Spanish lines are shown as pictures, as in the game. Their text is asked for
+// The English, Russian, Spanish and Portuguese lines are shown as pictures, as in the game. Their text is asked for
 // once a font other than the original's is picked, and the lines are then lettered in that font. Russian
 // asks for it with the original's too: its lines of the 2006 scenes have no picture (letteredLine).
-let linesText = null;        // { en, ru, es } once it has come, false if the server has none
+let linesText = null;        // { en, ru, es, pt } once it has come, false if the server has none
 let linesAsked = null;
 
 function needLinesText() {
@@ -531,7 +550,8 @@ function lineText(dlg) {
   if (!linesText || !dlg) return '';
   const key = stemOf(dlg.id);
   // Spanish has no lines for the scenes new in 2006, and neither patch for the few lines it left in
-  // Japanese; the game shows the English there too
+  // Japanese; the game shows the English there too. Portuguese uses its own line when one is present.
+  if (state.lang === 'pt') return linesText.pt?.[key] || linesText.en[key] || '';
   return (isPatchLang(state.lang) && linesText[state.lang]?.[key]) || linesText.en[key] || '';
 }
 

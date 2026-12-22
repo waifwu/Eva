@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createAssetStore, readLinesText } from '../server/server.mjs';
+import { createAssetStore, readLinesText, siteInfo } from '../server/server.mjs';
 import { normalizeLabel } from '../server/script-parser.mjs';
 import { buildChoices, FLOW_CHOICES } from '../public/js/flow.js';
 import { wayOn } from '../public/js/hint.js';
@@ -112,6 +112,31 @@ for (const [jp, word] of Object.entries(store.translations.speakers)) assert(wor
 for (const key of Object.keys(store.translations.ui.ru)) {
   if (/^ruBitmap/.test(key)) continue;   // words about the Russian pictures alone
   assert(store.translations.ui.es?.[key], `No Spanish menu word for "${key}"`);
+}
+
+// Portuguese is a translation of the English lines, lettered as they are: it has every one, and each fits
+assert.deepEqual([...store.ptLines.keys()].sort(), [...store.enLines.keys()].sort(), 'Portuguese must have the lines English has');
+for (const id of store.ptLines.keys()) {
+  const line = store.getSubtitle('pt', id);
+  assert.equal(line.source, 'pt', `The Portuguese line ${id} is not its own`);
+  assert(line.width <= 800, `The Portuguese line ${id} is ${line.width} px wide`);
+}
+sent(store.getSubtitle('pt', 'ja0100'), 'PT line ja0100');
+// and its words: the tables and the names the Spanish ones are checked for
+for (const kind of ['cmnd', 'select']) {
+  for (const label of Object.keys(store.translations[kind])) {
+    assert(store.translations.pt?.[kind]?.[label], `No Portuguese ${kind} label for "${label}"`);
+  }
+}
+for (const [jp, word] of Object.entries(store.translations.speakers)) assert(word.pt, `No Portuguese name for the speaker ${jp}`);
+for (const key of Object.keys(store.translations.ui.ru)) {
+  if (/^ruBitmap/.test(key)) continue;
+  assert(store.translations.ui.pt?.[key], `No Portuguese menu word for "${key}"`);
+}
+// The flowchart's boxes, chapters and choices, are named in every language: one with no name shows the English
+for (const lang of ['en', 'ru', 'es', 'pt', 'ja']) {
+  for (const ch of siteInfo(store).chapters) assert(ch[lang], `The chapter ${ch.id} has no name in ${lang}`);
+  for (const c of FLOW_CHOICES) assert(c.title[lang], `The choice ${c.id} has no title in ${lang}`);
 }
 
 const subRuNewSe = store.getSubtitle('ru', 'ja0100');

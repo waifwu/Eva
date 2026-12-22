@@ -157,7 +157,7 @@ function main() {
   }
 
   // the pictures and films of every set, as the WebP copy holds them
-  const site = { version: 1, sets: {}, lines: { en: [], ...Object.fromEntries(PATCH_LANGS.map((l) => [l, []])) }, sounds: {} };
+  const site = { version: 1, sets: {}, lines: { en: [], pt: [], ...Object.fromEntries(PATCH_LANGS.map((l) => [l, []])) }, sounds: {} };
   const read = (e, [offset, size] = [e.offset, e.size]) => readSlice(store.fds.get(e.file), offset, size);
   for (const [arc, set] of Object.entries(store.sets)) {
     if (arc === 'text') continue;
@@ -185,6 +185,11 @@ function main() {
     if (!safe('en', stem)) continue;
     o.write(`g/en/${stem}.png`, store.getSubtitle('en', stem).data);
     site.lines.en.push(stem);
+  }
+  for (const stem of store.ptLines.keys()) {
+    if (!safe('pt', stem)) continue;
+    o.write(`g/pt/${stem}.png`, store.getSubtitle('pt', stem).data);
+    site.lines.pt.push(stem);
   }
   for (const lang of PATCH_LANGS) {
     for (const id of store.patchTextBmp[lang].map.keys()) {

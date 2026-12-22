@@ -38,6 +38,10 @@ export function soundOrder(arc) {
 export const PATCH_LANGS = ['ru', 'es'];
 export const isPatchLang = (lang) => PATCH_LANGS.includes(lang);
 
+/** Languages whose line pictures are lettered from data/lines.json, as English is. */
+export const LETTERED_LANGS = ['en', 'pt'];
+export const isLetteredLang = (lang) => LETTERED_LANGS.includes(lang);
+
 /**
  * The languages with no lines for the scenes the 2006 edition added, so the story goes round those in them.
  * Russian has its own (data/lines.json), translated after the patch; they have no picture.
@@ -64,7 +68,7 @@ export function readSite(json) {
   }
   const sounds = {};
   for (const [arc, s] of Object.entries(json.sounds || {})) sounds[arc] = { ext: s.ext, stems: new Set(s.stems || []) };
-  const lines = { en: new Set(json.lines?.en || []) };
+  const lines = { en: new Set(json.lines?.en || []), pt: new Set(json.lines?.pt || []) };
   for (const lang of PATCH_LANGS) lines[lang] = new Set(json.lines?.[lang] || []);
   return { sets, sounds, lines };
 }
@@ -72,7 +76,7 @@ export function readSite(json) {
 /**
  * Where a static copy (`site`, its site.json as readSite gives it) has what the server would answer at `url`, an /api/... address
  * as the page makes it; other addresses are left as they are. Pictures are at /g/<set>/<name>.<ext>, a
- * film's frames at /g/<set>/<name>/<n>.<ext> with its meta.json, the lines at /g/en, /g/ru and /g/es, the
+ * film's frames at /g/<set>/<name>/<n>.<ext> with its meta.json, the lines at /g/en, /g/pt, /g/ru and /g/es, the
  * sound at /s/<archive>/<name>.<ext>, the scripts and the page's data at /data.
  */
 export function staticPath(url, site) {
@@ -123,6 +127,7 @@ export function staticPath(url, site) {
       const [lang, ...id] = rest;
       const stem = stemOf(id.join('/'));
       if (isPatchLang(lang) && site.lines[lang].has(stem)) return `/g/${lang}/${stem}.png`;
+      if (lang === 'pt' && site.lines.pt?.has(stem)) return `/g/pt/${stem}.png`;
       return site.lines.en.has(stem) ? `/g/en/${stem}.png` : MISSING;
     }
     case 'audio': {

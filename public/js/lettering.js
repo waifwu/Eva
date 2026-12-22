@@ -135,7 +135,7 @@ const SYSTEM_LABELS = [
 ];
 
 const NAMES = new Set([...Object.keys(LINES), 'savpnl1', 'savpnl3']);
-// lettered only in the languages whose words name the panels' plates (ui-words.js: Russian, Spanish)
+// lettered only in the languages whose words name the panels' plates (ui-words.js: Russian, Spanish, Portuguese)
 const NAMES_WHOLE = new Set(['savpnl2', 'album1', 'cmnd1']);
 const lettersPanels = (lang) => !!pictureWords(lang).savePlate;
 
