@@ -2,7 +2,8 @@
  * The page the port opens on. A browser lets a page make sound only after a click, so the game cannot start
  * the moment the page opens as the original does on launch; this page is where that click is made. It has
  * four tabs: what the port is (About), the port's apps (Download; left out inside an app), Play, where the language is chosen and the
- * game is started, and Play More, with links to the ports of two more games, Girlfriend of Steel 2nd and Secret of Evangelion.
+ * game is started, and Play More, with links to three more games, Girlfriend of Steel 2nd, Secret of Evangelion and
+ * Ayanami Raising Project.
  *
  * It is dressed as the game's title screen and panels. The ground, the lettering and the copyright line are
  * the title's own pictures (BG02, BG02tl01, BG02tl02, BG02COPY), read from the game's files like
@@ -25,10 +26,11 @@ const LANGS = ['en', 'ru', 'es', 'pt', 'ja'];
 const LANG_NAMES = { en: 'English', ru: 'Русский', es: 'Español', pt: 'Português (BR)', ja: '日本語' };
 const REPO = 'https://github.com/waifwu/Eva';
 const REPO_TEXT = 'github.com/waifwu/Eva';
-// The ports of two more games, on Play More: each a site of its own, which links back to this one.
+// Three more games, on Play More: each a site of its own.
 const GAMES = {
   second: 'https://second.ayanami.date/',
   secret: 'https://secret.ayanami.date/',
+  raising: 'https://rei.ayanami.date/',
 };
 // The port's apps, each a file of the newest release under a name that stays the same from release to
 // release (desktop/, android/), so that its address here starts the download of the newest one.
@@ -89,6 +91,10 @@ const WORDS = {
         secret: {
           title: 'Secret of Evangelion',
           text: 'The 2006 PlayStation 2 visual novel, with its Japanese voices, artwork, music and movies. It plays in English, Spanish or Japanese. There are apps for Windows, macOS and Android.',
+        },
+        raising: {
+          title: 'Ayanami Raising Project',
+          text: 'The game where you look after Rei or Asuka and plan her weeks, with its PC, PlayStation 2 and Nintendo DS versions joined into one. It plays in English or Japanese. There are apps for Windows, macOS and Android.',
         },
       },
     },
@@ -227,6 +233,10 @@ const WORDS = {
           title: 'Secret of Evangelion',
           text: 'Визуальная новелла 2006 года для PlayStation 2, с японской озвучкой, картинками, музыкой и роликами оригинала. На английском, испанском или японском; русского перевода нет. Есть приложения для Windows, macOS и Android.',
         },
+        raising: {
+          title: 'Ayanami Raising Project',
+          text: 'Игра, в которой вы заботитесь о Рей или Аске и планируете её недели. Версии для ПК, PlayStation 2 и Nintendo DS объединены в одну. На английском или японском; русского перевода нет. Есть приложения для Windows, macOS и Android.',
+        },
       },
     },
     credits: {
@@ -363,6 +373,10 @@ const WORDS = {
           title: 'Secret of Evangelion',
           text: 'La novela visual de 2006 para PlayStation 2, con sus voces japonesas, imágenes, música y vídeos originales. Se juega en inglés, español o japonés. Tiene aplicaciones para Windows, macOS y Android.',
         },
+        raising: {
+          title: 'Ayanami Raising Project',
+          text: 'El juego en el que cuidas de Rei o de Asuka y planificas sus semanas, con las versiones de PC, PlayStation 2 y Nintendo DS unidas en una sola. Se juega en inglés o japonés; no está traducido al español. Tiene aplicaciones para Windows, macOS y Android.',
+        },
       },
     },
     credits: {
@@ -498,6 +512,10 @@ const WORDS = {
           title: 'シークレット・オブ・エヴァンゲリオン',
           text: '2006年発売のPlayStation 2用アドベンチャーゲームです。オリジナルの日本語音声・画像・音楽・ムービーで遊べます。英語・スペイン語・日本語に対応。Windows、Mac、Android用のアプリもあります。',
         },
+        raising: {
+          title: '綾波育成計画',
+          text: 'レイかアスカを受け持ち、一週間の予定を決めて育てるゲームです。PC版、PlayStation 2版、ニンテンドーDS版を一つにまとめました。英語・日本語に対応。Windows、Mac、Android用のアプリもあります。',
+        },
       },
     },
     credits: {
@@ -632,6 +650,10 @@ const WORDS = {
         secret: {
           title: 'Secret of Evangelion',
           text: 'A visual novel de 2006 para PlayStation 2, com as vozes, artes, músicas e filmes originais em japonês. Dá para jogar em inglês, espanhol ou japonês. Há apps para Windows, macOS e Android.',
+        },
+        raising: {
+          title: 'Ayanami Raising Project',
+          text: 'O jogo em que você cuida da Rei ou da Asuka e planeja as semanas dela, com as versões de PC, PlayStation 2 e Nintendo DS reunidas em uma só. Dá para jogar em inglês ou japonês; não há tradução em português. Há apps para Windows, macOS e Android.',
         },
       },
     },
