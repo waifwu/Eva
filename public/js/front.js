@@ -2,8 +2,8 @@
  * The page the port opens on. A browser lets a page make sound only after a click, so the game cannot start
  * the moment the page opens as the original does on launch; this page is where that click is made. It has
  * four tabs: what the port is (About), the port's apps (Download; left out inside an app), Play, where the language is chosen and the
- * game is started, and Play More, with links to three more games, Girlfriend of Steel 2nd, Secret of Evangelion and
- * Ayanami Raising Project.
+ * game is started, and Play More, with links to four more games, Girlfriend of Steel 2nd, Secret of Evangelion,
+ * Ayanami Raising Project and Neon Genesis Evangelion 2.
  *
  * It is dressed as the game's title screen and panels. The ground, the lettering and the copyright line are
  * the title's own pictures (BG02, BG02tl01, BG02tl02, BG02COPY), read from the game's files like
@@ -26,11 +26,12 @@ const LANGS = ['en', 'ru', 'es', 'pt', 'ja'];
 const LANG_NAMES = { en: 'English', ru: 'Русский', es: 'Español', pt: 'Português (BR)', ja: '日本語' };
 const REPO = 'https://github.com/waifwu/Eva';
 const REPO_TEXT = 'github.com/waifwu/Eva';
-// Three more games, on Play More: each a site of its own.
+// Four more games, on Play More: each a site of its own.
 const GAMES = {
   second: 'https://second.ayanami.date/',
   secret: 'https://secret.ayanami.date/',
   raising: 'https://rei.ayanami.date/',
+  eva2: 'https://eva.ayanami.date/',
 };
 // The port's apps, each a file of the newest release under a name that stays the same from release to
 // release (desktop/, android/), so that its address here starts the download of the newest one.
@@ -95,6 +96,10 @@ const WORDS = {
         raising: {
           title: 'Ayanami Raising Project',
           text: 'The game where you look after Rei or Asuka and plan her weeks, with its PC, PlayStation 2 and Nintendo DS versions joined into one. It plays in English or Japanese. There are apps for Windows, macOS and Android.',
+        },
+        eva2: {
+          title: 'Neon Genesis Evangelion 2',
+          text: 'The game where you live in Tokyo-3 as Shinji, Asuka and others, and fight the Angels in the Evas. It joins the 18 scenarios of the PSP version with two from the PlayStation 2 version. It plays in English or Japanese. There are apps for Windows, macOS and Android.',
         },
       },
     },
@@ -237,6 +242,10 @@ const WORDS = {
           title: 'Ayanami Raising Project',
           text: 'Игра, в которой вы заботитесь о Рей или Аске и планируете её недели. Версии для ПК, PlayStation 2 и Nintendo DS объединены в одну. На английском или японском; русского перевода нет. Есть приложения для Windows, macOS и Android.',
         },
+        eva2: {
+          title: 'Neon Genesis Evangelion 2',
+          text: 'Игра, в которой вы живёте в Токио-3 за Синдзи, Аску и других героев и сражаетесь с Ангелами на Евах. 18 сценариев версии для PSP объединены с двумя сценариями версии для PlayStation 2. На английском или японском; русского перевода нет. Есть приложения для Windows, macOS и Android.',
+        },
       },
     },
     credits: {
@@ -377,6 +386,10 @@ const WORDS = {
           title: 'Ayanami Raising Project',
           text: 'El juego en el que cuidas de Rei o de Asuka y planificas sus semanas, con las versiones de PC, PlayStation 2 y Nintendo DS unidas en una sola. Se juega en inglés o japonés; no está traducido al español. Tiene aplicaciones para Windows, macOS y Android.',
         },
+        eva2: {
+          title: 'Neon Genesis Evangelion 2',
+          text: 'El juego en el que vives en Tokio-3 como Shinji, Asuka y otros personajes, y combates a los Ángeles con los Evas. Reúne los 18 escenarios de la versión de PSP y dos de la de PlayStation 2. Se juega en inglés o japonés; no está traducido al español. Tiene aplicaciones para Windows, macOS y Android.',
+        },
       },
     },
     credits: {
@@ -516,6 +529,10 @@ const WORDS = {
           title: '綾波育成計画',
           text: 'レイかアスカを受け持ち、一週間の予定を決めて育てるゲームです。PC版、PlayStation 2版、ニンテンドーDS版を一つにまとめました。英語・日本語に対応。Windows、Mac、Android用のアプリもあります。',
         },
+        eva2: {
+          title: '新世紀エヴァンゲリオン2',
+          text: 'シンジやアスカたちとして第3新東京市で暮らし、エヴァで使徒と戦うゲームです。PSP版の全18シナリオに、PlayStation 2版だけの2シナリオを加えました。英語・日本語に対応。Windows、Mac、Android用のアプリもあります。',
+        },
       },
     },
     credits: {
@@ -654,6 +671,10 @@ const WORDS = {
         raising: {
           title: 'Ayanami Raising Project',
           text: 'O jogo em que você cuida da Rei ou da Asuka e planeja as semanas dela, com as versões de PC, PlayStation 2 e Nintendo DS reunidas em uma só. Dá para jogar em inglês ou japonês; não há tradução em português. Há apps para Windows, macOS e Android.',
+        },
+        eva2: {
+          title: 'Neon Genesis Evangelion 2',
+          text: 'O jogo em que você vive em Tóquio-3 como Shinji, Asuka e outros personagens e enfrenta os Anjos com os Evas. Reúne os 18 cenários da versão de PSP e dois da versão de PlayStation 2. Dá para jogar em inglês ou japonês; não há tradução em português. Há apps para Windows, macOS e Android.',
         },
       },
     },
