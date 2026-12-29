@@ -96,11 +96,11 @@ const WORDS = {
         },
         raising: {
           title: 'Ayanami Raising Project',
-          text: 'The game where you look after Rei or Asuka and plan her weeks, with its PC, PlayStation 2 and Nintendo DS versions joined into one. It plays in English or Japanese. There are apps for Windows, macOS and Android.',
+          text: 'The game where you look after Rei or Asuka and plan her weeks, with its PC, PlayStation 2 and Nintendo DS versions joined into one. It plays in English, Spanish or Japanese. There are apps for Windows, macOS and Android.',
         },
         eva2: {
           title: 'Neon Genesis Evangelion 2',
-          text: 'The game where you live in Tokyo-3 as Shinji, Asuka and others, and fight the Angels in the Evas. It joins the 18 scenarios of the PSP version with two from the PlayStation 2 version. It plays in English or Japanese. There are apps for Windows, macOS and Android.',
+          text: 'The game where you live in Tokyo-3 as Shinji, Asuka and others, and fight the Angels in the Evas. It joins the 18 scenarios of the PSP version with two from the PlayStation 2 version. It plays in English, Spanish or Japanese. There are apps for Windows, macOS and Android.',
         },
         detective: {
           title: 'Detective Evangelion',
@@ -245,11 +245,11 @@ const WORDS = {
         },
         raising: {
           title: 'Ayanami Raising Project',
-          text: 'Игра, в которой вы заботитесь о Рей или Аске и планируете её недели. Версии для ПК, PlayStation 2 и Nintendo DS объединены в одну. На английском или японском; русского перевода нет. Есть приложения для Windows, macOS и Android.',
+          text: 'Игра, в которой вы заботитесь о Рей или Аске и планируете её недели. Версии для ПК, PlayStation 2 и Nintendo DS объединены в одну. На английском, испанском или японском; русского перевода нет. Есть приложения для Windows, macOS и Android.',
         },
         eva2: {
           title: 'Neon Genesis Evangelion 2',
-          text: 'Игра, в которой вы живёте в Токио-3 за Синдзи, Аску и других героев и сражаетесь с Ангелами на Евах. 18 сценариев версии для PSP объединены с двумя сценариями версии для PlayStation 2. На английском или японском; русского перевода нет. Есть приложения для Windows, macOS и Android.',
+          text: 'Игра, в которой вы живёте в Токио-3 за Синдзи, Аску и других героев и сражаетесь с Ангелами на Евах. 18 сценариев версии для PSP объединены с двумя сценариями версии для PlayStation 2. На английском, испанском или японском; русского перевода нет. Есть приложения для Windows, macOS и Android.',
         },
         detective: {
           title: 'Detective Evangelion',
@@ -393,11 +393,11 @@ const WORDS = {
         },
         raising: {
           title: 'Ayanami Raising Project',
-          text: 'El juego en el que cuidas de Rei o de Asuka y planificas sus semanas, con las versiones de PC, PlayStation 2 y Nintendo DS unidas en una sola. Se juega en inglés o japonés; no está traducido al español. Tiene aplicaciones para Windows, macOS y Android.',
+          text: 'El juego en el que cuidas de Rei o de Asuka y planificas sus semanas, con las versiones de PC, PlayStation 2 y Nintendo DS unidas en una sola. Se juega en inglés, español o japonés. Tiene aplicaciones para Windows, macOS y Android.',
         },
         eva2: {
           title: 'Neon Genesis Evangelion 2',
-          text: 'El juego en el que vives en Tokio-3 como Shinji, Asuka y otros personajes, y combates a los Ángeles con los Evas. Reúne los 18 escenarios de la versión de PSP y dos de la de PlayStation 2. Se juega en inglés o japonés; no está traducido al español. Tiene aplicaciones para Windows, macOS y Android.',
+          text: 'El juego en el que vives en Tokio-3 como Shinji, Asuka y otros personajes, y combates a los Ángeles con los Evas. Reúne los 18 escenarios de la versión de PSP y dos de la de PlayStation 2. Se juega en inglés, español o japonés. Tiene aplicaciones para Windows, macOS y Android.',
         },
         detective: {
           title: 'Detective Evangelion',
@@ -540,11 +540,11 @@ const WORDS = {
         },
         raising: {
           title: '綾波育成計画',
-          text: 'レイかアスカを受け持ち、一週間の予定を決めて育てるゲームです。PC版、PlayStation 2版、ニンテンドーDS版を一つにまとめました。英語・日本語に対応。Windows、Mac、Android用のアプリもあります。',
+          text: 'レイかアスカを受け持ち、一週間の予定を決めて育てるゲームです。PC版、PlayStation 2版、ニンテンドーDS版を一つにまとめました。英語・スペイン語・日本語に対応。Windows、Mac、Android用のアプリもあります。',
         },
         eva2: {
           title: '新世紀エヴァンゲリオン2',
-          text: 'シンジやアスカたちとして第3新東京市で暮らし、エヴァで使徒と戦うゲームです。PSP版の全18シナリオに、PlayStation 2版だけの2シナリオを加えました。英語・日本語に対応。Windows、Mac、Android用のアプリもあります。',
+          text: 'シンジやアスカたちとして第3新東京市で暮らし、エヴァで使徒と戦うゲームです。PSP版の全18シナリオに、PlayStation 2版だけの2シナリオを加えました。英語・スペイン語・日本語に対応。Windows、Mac、Android用のアプリもあります。',
         },
         detective: {
           title: '名探偵エヴァンゲリオン',
@@ -687,11 +687,11 @@ const WORDS = {
         },
         raising: {
           title: 'Ayanami Raising Project',
-          text: 'O jogo em que você cuida da Rei ou da Asuka e planeja as semanas dela, com as versões de PC, PlayStation 2 e Nintendo DS reunidas em uma só. Dá para jogar em inglês ou japonês; não há tradução em português. Há apps para Windows, macOS e Android.',
+          text: 'O jogo em que você cuida da Rei ou da Asuka e planeja as semanas dela, com as versões de PC, PlayStation 2 e Nintendo DS reunidas em uma só. Dá para jogar em inglês, espanhol ou japonês; não há tradução em português. Há apps para Windows, macOS e Android.',
         },
         eva2: {
           title: 'Neon Genesis Evangelion 2',
-          text: 'O jogo em que você vive em Tóquio-3 como Shinji, Asuka e outros personagens e enfrenta os Anjos com os Evas. Reúne os 18 cenários da versão de PSP e dois da versão de PlayStation 2. Dá para jogar em inglês ou japonês; não há tradução em português. Há apps para Windows, macOS e Android.',
+          text: 'O jogo em que você vive em Tóquio-3 como Shinji, Asuka e outros personagens e enfrenta os Anjos com os Evas. Reúne os 18 cenários da versão de PSP e dois da versão de PlayStation 2. Dá para jogar em inglês, espanhol ou japonês; não há tradução em português. Há apps para Windows, macOS e Android.',
         },
         detective: {
           title: 'Detective Evangelion',
