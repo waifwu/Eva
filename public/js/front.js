@@ -2,8 +2,8 @@
  * The page the port opens on. A browser lets a page make sound only after a click, so the game cannot start
  * the moment the page opens as the original does on launch; this page is where that click is made. It has
  * four tabs: what the port is (About), the port's apps (Download; left out inside an app), Play, where the language is chosen and the
- * game is started, and Play More, with links to four more games, Girlfriend of Steel 2nd, Secret of Evangelion,
- * Ayanami Raising Project and Neon Genesis Evangelion 2.
+ * game is started, and Play More, with links to five more games, Girlfriend of Steel 2nd, Secret of Evangelion,
+ * Ayanami Raising Project, Neon Genesis Evangelion 2 and Detective Evangelion.
  *
  * It is dressed as the game's title screen and panels. The ground, the lettering and the copyright line are
  * the title's own pictures (BG02, BG02tl01, BG02tl02, BG02COPY), read from the game's files like
@@ -26,12 +26,13 @@ const LANGS = ['en', 'ru', 'es', 'pt', 'ja'];
 const LANG_NAMES = { en: 'English', ru: 'Русский', es: 'Español', pt: 'Português (BR)', ja: '日本語' };
 const REPO = 'https://github.com/waifwu/Eva';
 const REPO_TEXT = 'github.com/waifwu/Eva';
-// Four more games, on Play More: each a site of its own.
+// Five more games, on Play More: each a site of its own.
 const GAMES = {
   second: 'https://second.ayanami.date/',
   secret: 'https://secret.ayanami.date/',
   raising: 'https://rei.ayanami.date/',
   eva2: 'https://eva.ayanami.date/',
+  detective: 'https://detective.ayanami.date/',
 };
 // The port's apps, each a file of the newest release under a name that stays the same from release to
 // release (desktop/, android/), so that its address here starts the download of the newest one.
@@ -100,6 +101,10 @@ const WORDS = {
         eva2: {
           title: 'Neon Genesis Evangelion 2',
           text: 'The game where you live in Tokyo-3 as Shinji, Asuka and others, and fight the Angels in the Evas. It joins the 18 scenarios of the PSP version with two from the PlayStation 2 version. It plays in English or Japanese. There are apps for Windows, macOS and Android.',
+        },
+        detective: {
+          title: 'Detective Evangelion',
+          text: 'The 2007 PlayStation 2 game where Shinji investigates murders, questions witnesses and proves in court which suspect is an Angel in human form. It plays in English, Spanish or Japanese. There are apps for Windows, macOS and Android.',
         },
       },
     },
@@ -246,6 +251,10 @@ const WORDS = {
           title: 'Neon Genesis Evangelion 2',
           text: 'Игра, в которой вы живёте в Токио-3 за Синдзи, Аску и других героев и сражаетесь с Ангелами на Евах. 18 сценариев версии для PSP объединены с двумя сценариями версии для PlayStation 2. На английском или японском; русского перевода нет. Есть приложения для Windows, macOS и Android.',
         },
+        detective: {
+          title: 'Detective Evangelion',
+          text: 'Игра 2007 года для PlayStation 2, в которой Синдзи расследует убийства, допрашивает свидетелей и доказывает в суде, кто из подозреваемых — Ангел в человеческом облике. На английском, испанском или японском; русского перевода нет. Есть приложения для Windows, macOS и Android.',
+        },
       },
     },
     credits: {
@@ -390,6 +399,10 @@ const WORDS = {
           title: 'Neon Genesis Evangelion 2',
           text: 'El juego en el que vives en Tokio-3 como Shinji, Asuka y otros personajes, y combates a los Ángeles con los Evas. Reúne los 18 escenarios de la versión de PSP y dos de la de PlayStation 2. Se juega en inglés o japonés; no está traducido al español. Tiene aplicaciones para Windows, macOS y Android.',
         },
+        detective: {
+          title: 'Detective Evangelion',
+          text: 'El juego de 2007 para PlayStation 2 en el que Shinji investiga asesinatos, interroga a testigos y demuestra ante un tribunal qué sospechoso es un Ángel con forma humana. Se juega en inglés, español o japonés. Tiene aplicaciones para Windows, macOS y Android.',
+        },
       },
     },
     credits: {
@@ -533,6 +546,10 @@ const WORDS = {
           title: '新世紀エヴァンゲリオン2',
           text: 'シンジやアスカたちとして第3新東京市で暮らし、エヴァで使徒と戦うゲームです。PSP版の全18シナリオに、PlayStation 2版だけの2シナリオを加えました。英語・日本語に対応。Windows、Mac、Android用のアプリもあります。',
         },
+        detective: {
+          title: '名探偵エヴァンゲリオン',
+          text: 'シンジが殺人事件を捜査し、証人に話を聞き、人の姿をした死徒が誰なのかを法廷で証明する、2007年発売のPlayStation 2用アドベンチャーゲームです。英語・スペイン語・日本語に対応。Windows、Mac、Android用のアプリもあります。',
+        },
       },
     },
     credits: {
@@ -675,6 +692,10 @@ const WORDS = {
         eva2: {
           title: 'Neon Genesis Evangelion 2',
           text: 'O jogo em que você vive em Tóquio-3 como Shinji, Asuka e outros personagens e enfrenta os Anjos com os Evas. Reúne os 18 cenários da versão de PSP e dois da versão de PlayStation 2. Dá para jogar em inglês ou japonês; não há tradução em português. Há apps para Windows, macOS e Android.',
+        },
+        detective: {
+          title: 'Detective Evangelion',
+          text: 'O jogo de 2007 para PlayStation 2 em que Shinji investiga assassinatos, interroga testemunhas e prova no tribunal qual suspeito é um Anjo em forma humana. Dá para jogar em inglês, espanhol ou japonês; não há tradução em português. Há apps para Windows, macOS e Android.',
         },
       },
     },
